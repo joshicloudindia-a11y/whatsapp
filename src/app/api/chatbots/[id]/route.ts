@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOrgMember } from "@/lib/org-auth";
 import { LIMITS, isTriggerType, sanitizeFlow, validateFlow, validateTrigger } from "@/components/chatbot/flow";
+import { flowPolicy, planBlocked } from "@/lib/flow-limits";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MANAGER_ROLES = ["ADMIN", "AUTOMATION_MANAGER"];
@@ -68,6 +69,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   if (body.isActive !== undefined) {
     if (typeof body.isActive !== "boolean") return NextResponse.json({ error: "isActive must be a boolean" }, { status: 400 });
+    if (body.isActive && !existing.isActive) {
+      const policy = await flowPolicy(member.organizationId);
+      if (!policy.enabled) return NextResponse.json({ error: planBlocked(policy.planName), code: "FLOW_LIMIT" }, { status: 402 });
+    }
     data.isActive = body.isActive;
   }
 

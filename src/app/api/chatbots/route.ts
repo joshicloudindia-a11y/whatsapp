@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOrgMember } from "@/lib/org-auth";
 import { LIMITS, isTriggerType, sanitizeFlow } from "@/components/chatbot/flow";
+import { flowPolicy, reserveFlow } from "@/lib/flow-limits";
 
 const MANAGER_ROLES = ["ADMIN", "AUTOMATION_MANAGER"];
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,7 +43,7 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ chatbots: list, canManage: MANAGER_ROLES.includes(member.role) });
+  return NextResponse.json({ chatbots: list, canManage: MANAGER_ROLES.includes(member.role), flows: await flowPolicy(member.organizationId) });
 }
 
 export async function POST(req: NextRequest) {
@@ -61,6 +62,8 @@ export async function POST(req: NextRequest) {
     const src = await prisma.chatbot.findFirst({ where: { id: body.duplicateOf, organizationId: member.organizationId } });
     if (!src) return NextResponse.json({ error: "Chatbot not found" }, { status: 404 });
     const flow = sanitizeFlow(src.nodes, src.edges);
+    const slot = await reserveFlow(member.organizationId);
+    if ("error" in slot) return NextResponse.json({ error: slot.error, code: "FLOW_LIMIT" }, { status: 402 });
     const chatbot = await prisma.chatbot.create({
       data: {
         organizationId: member.organizationId,
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest) {
         nodes: flow.nodes as never,
         edges: flow.edges as never,
       },
-    });
+    }).catch(async (e) => { await slot.release(); throw e; });
     return NextResponse.json({ chatbot }, { status: 201 });
   }
 
@@ -83,6 +86,9 @@ export async function POST(req: NextRequest) {
   const triggerValue = typeof body.triggerValue === "string" ? body.triggerValue.trim().slice(0, LIMITS.trigger) || null : null;
   const flow = sanitizeFlow(body.nodes, body.edges);
 
+  const slot = await reserveFlow(member.organizationId);
+  if ("error" in slot) return NextResponse.json({ error: slot.error, code: "FLOW_LIMIT" }, { status: 402 });
+
   const chatbot = await prisma.chatbot.create({
     data: {
       organizationId: member.organizationId,
@@ -91,7 +97,7 @@ export async function POST(req: NextRequest) {
       nodes: flow.nodes as never,
       edges: flow.edges as never,
     },
-  });
+  }).catch(async (e) => { await slot.release(); throw e; });
 
   return NextResponse.json({ chatbot }, { status: 201 });
 }

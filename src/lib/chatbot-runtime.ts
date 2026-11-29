@@ -29,9 +29,10 @@
  */
 import { prisma } from "@/lib/prisma";
 import { sendInteractiveMessage, sendTextMessage } from "@/lib/whatsapp";
+import { flowsEnabled } from "@/lib/flow-limits";
 import { pusherServer, PUSHER_EVENTS, conversationChannel, orgChannel } from "@/lib/pusher";
 import {
-  isTerminal, outEdge, parseKeywords, sanitizeFlow, findStart, LIMITS,
+  isLink, isTerminal, outEdge, parseKeywords, sanitizeFlow, findStart, LIMITS,
   type FlowEdge, type FlowNode, type TriggerType,
 } from "@/components/chatbot/flow";
 
@@ -93,9 +94,15 @@ async function run({ msg, waAccount, contactId, conversationId }: { msg: Inbound
 
   const bots = await prisma.chatbot.findMany({ where: { organizationId: orgId, isActive: true }, orderBy: { updatedAt: "desc" } });
   if (bots.length === 0) return;
+  if (!(await flowsEnabled(orgId))) return; // flows aren't part of this plan
 
   const text = inboundText(msg);
   const keywordBot = bots.find((b) => b.triggerType === "KEYWORD" && keywordMatches(text, parseKeywords(b.triggerValue)));
+
+  // A tapped template button that a bot lists by name starts that bot, even in the middle of another flow.
+  const templateBot = msg.type === "button"
+    ? bots.find((b) => b.triggerType === "TEMPLATE_RECEIVED" && parseKeywords(b.triggerValue).includes(text.toLowerCase()))
+    : undefined;
 
   // Resume an open session unless a keyword explicitly starts a (new) bot.
   const session = await prisma.chatbotSession.findFirst({
@@ -110,7 +117,7 @@ async function run({ msg, waAccount, contactId, conversationId }: { msg: Inbound
       where: { conversationId: conversation.id, direction: "OUTBOUND", isBotMessage: false, sentByUserId: { not: null }, createdAt: { gte: session.startedAt } },
       select: { id: true },
     }));
-    if (!bot || expired || keywordBot || humanTookOver) {
+    if (!bot || expired || keywordBot || templateBot || humanTookOver) {
       await prisma.chatbotSession.updateMany({ where: { contactId: contact.id, isActive: true }, data: { isActive: false, endedAt: new Date() } });
     } else {
       const { nodes, edges } = sanitizeFlow(bot.nodes, bot.edges);
@@ -148,7 +155,7 @@ async function run({ msg, waAccount, contactId, conversationId }: { msg: Inbound
   const candidates: Record<TriggerType, typeof bots[number] | undefined> = {
     KEYWORD: keywordBot,
     TEMPLATE_RECEIVED: msg.type === "button"
-      ? bots.find((b) => b.triggerType === "TEMPLATE_RECEIVED" && (parseKeywords(b.triggerValue).length === 0 || parseKeywords(b.triggerValue).includes(text.toLowerCase())))
+      ? templateBot ?? bots.find((b) => b.triggerType === "TEMPLATE_RECEIVED" && parseKeywords(b.triggerValue).length === 0)
       : undefined,
     INBOUND_AD: msg.referral ? bots.find((b) => b.triggerType === "INBOUND_AD") : undefined,
     NEW_CONVERSATION: undefined,
@@ -197,7 +204,7 @@ async function execute(ctx: Ctx, sessionId: string, nodes: FlowNode[], edges: Fl
     switch (node.type) {
       case "sendMessage": {
         const body = interpolate(d.content ?? "", ctx).trim();
-        if (body && !(await sendBotText(ctx, body))) return endSession(sessionId, ctx.vars);
+        if (body && !(await sendWithLink(ctx, body, d.buttonText, d.buttonUrl))) return endSession(sessionId, ctx.vars);
         break;
       }
       case "askQuestion": {
@@ -336,6 +343,25 @@ function sendBotText(ctx: Ctx, text: string) {
   const body = text.slice(0, LIMITS.text);
   return storeOutbound(ctx, "TEXT", body, () =>
     sendTextMessage({ to: ctx.contact.phone, text: body, accessToken: ctx.account.accessToken, phoneNumberId: ctx.account.phoneNumberId }));
+}
+
+/** A message with an optional link button (WhatsApp allows one per message); falls back to plain text with the link. */
+async function sendWithLink(ctx: Ctx, body: string, label?: string, rawUrl?: string) {
+  const url = interpolateUrl(rawUrl ?? "", ctx);
+  const text = (label ?? "").trim().slice(0, LIMITS.linkText);
+  if (!text || !isLink(url)) return sendBotText(ctx, body);
+  if (body.length <= LIMITS.question) {
+    const interactive = { type: "cta_url", body: { text: body }, action: { name: "cta_url", parameters: { display_text: text, url } } };
+    const ok = await storeOutbound(ctx, "INTERACTIVE", body, () =>
+      sendInteractiveMessage({ to: ctx.contact.phone, interactive, accessToken: ctx.account.accessToken, phoneNumberId: ctx.account.phoneNumberId }), interactive, false);
+    if (ok) return true;
+  }
+  return sendBotText(ctx, `${body}\n\n${text}: ${url}`);
+}
+
+/** Values placed in a link are encoded, so a customer's answer can never change where it points. */
+function interpolateUrl(url: string, ctx: Ctx) {
+  return url.trim().replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (m) => encodeURIComponent(interpolate(m, ctx)));
 }
 
 async function sendQuestion(ctx: Ctx, node: FlowNode) {

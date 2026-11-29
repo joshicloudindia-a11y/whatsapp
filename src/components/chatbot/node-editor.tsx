@@ -58,9 +58,17 @@ export default function NodeEditor({ node, onChange, variables, agents, issues, 
       )}
       <fieldset disabled={readOnly} className="space-y-4">
         {node.type === "sendMessage" && (
+          <>
           <Field label="Message">
             <TextWithVars value={d.content ?? ""} onChange={(content) => onChange({ content })} vars={vars} max={LIMITS.text} placeholder="Hi {{name}}, thanks for your message!" disabled={readOnly} />
           </Field>
+          <Field label="Link button (optional)" hint="Shown under the message, like “View your order”. You can use {{variables}} in the link. WhatsApp allows one link button per message.">
+            <div className="space-y-2">
+              <input value={d.buttonText ?? ""} maxLength={LIMITS.linkText} onChange={(e) => onChange({ buttonText: e.target.value })} placeholder="View your order" aria-label="Button label" className={inputCls} />
+              <input value={d.buttonUrl ?? ""} maxLength={LIMITS.linkUrl} inputMode="url" onChange={(e) => onChange({ buttonUrl: e.target.value })} placeholder="https://yourstore.com/orders" aria-label="Button link" className={inputCls} />
+            </div>
+          </Field>
+          </>
         )}
 
         {node.type === "askQuestion" && (

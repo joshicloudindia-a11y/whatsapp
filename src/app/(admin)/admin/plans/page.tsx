@@ -14,19 +14,19 @@ import {
 interface Plan {
   id: string; name: string; slug: string; description: string | null; monthlyPrice: number; annualPrice: number;
   currency: string; isActive: boolean; isPopular: boolean; sortOrder: number; maxUsers: number; maxBroadcasts: number;
-  maxAutomations: number; maxApiCalls: number; maxAiCredits: number; maxWhatsappNumbers: number; features: string[];
+  maxAutomations: number; maxApiCalls: number; maxAiCredits: number; maxWhatsappNumbers: number; maxFlowsPerMonth: number; flowsEnabled: boolean; features: string[];
 }
 
 const EMPTY = {
   name: "", slug: "", description: "", monthlyPrice: 0, annualPrice: 0, currency: "USD", isActive: true, isPopular: false,
   sortOrder: 0, maxUsers: 3, maxBroadcasts: 5000, maxAutomations: 100, maxApiCalls: 10000, maxAiCredits: 100,
-  maxWhatsappNumbers: 1, featuresText: "",
+  maxWhatsappNumbers: 1, maxFlowsPerMonth: 10, flowsEnabled: true, featuresText: "",
 };
 type FormState = typeof EMPTY;
 
 const LIMITS: [keyof FormState & keyof Plan, string][] = [
   ["maxUsers", "Users"], ["maxBroadcasts", "Broadcasts"], ["maxAutomations", "Automations"],
-  ["maxApiCalls", "API calls"], ["maxAiCredits", "AI credits"], ["maxWhatsappNumbers", "WA numbers"],
+  ["maxApiCalls", "API calls"], ["maxAiCredits", "AI credits"], ["maxWhatsappNumbers", "WA numbers"], ["maxFlowsPerMonth", "Flows / month"],
 ];
 
 const fmt = (n: number) => (n >= 999999 ? "∞" : n >= 10000 ? `${Math.round(n / 1000)}K` : n.toLocaleString());
@@ -98,7 +98,7 @@ export default function AdminPlansPage() {
               <div className="grid grid-cols-3 gap-2 text-center">
                 {LIMITS.map(([k, label]) => (
                   <div key={k} className="rounded-xl bg-slate-50 py-2">
-                    <p className="text-sm font-bold text-slate-800 tabular-nums">{fmt(p[k] as number)}</p>
+                    <p className="text-sm font-bold text-slate-800 tabular-nums">{k === "maxFlowsPerMonth" && !p.flowsEnabled ? "Not allowed" : fmt(p[k] as number)}</p>
                     <p className="text-[10px] text-slate-400">{label}</p>
                   </div>
                 ))}
@@ -190,7 +190,8 @@ function PlanFormModal({ plan, onClose, onSaved }: { plan: Plan | null; onClose:
         </div>
 
         <div>
-          <p className="text-xs font-semibold text-slate-600 mb-2">Limits</p>
+          <p className="text-xs font-semibold text-slate-600">Limits</p>
+          <p className="text-[11px] text-slate-400 mb-2">Flows / month = new chatbot flows a client can create each month. 999999 = unlimited.</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {LIMITS.map(([k, label]) => <Field key={k} label={label}><input {...num(k)} /></Field>)}
           </div>
@@ -201,8 +202,8 @@ function PlanFormModal({ plan, onClose, onSaved }: { plan: Plan | null; onClose:
             placeholder={"Unlimited contacts\nShared team inbox\nPriority support"} />
         </Field>
 
-        <div className="flex flex-col sm:flex-row gap-3">
-          {([["isActive", "Visible on pricing page"], ["isPopular", "Highlight as popular"]] as const).map(([k, label]) => (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {([["flowsEnabled", "Chatbot flows allowed in this plan"], ["isActive", "Visible on pricing page"], ["isPopular", "Highlight as popular"]] as const).map(([k, label]) => (
             <label key={k} className="flex-1 flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3 cursor-pointer">
               <span className="text-sm font-medium text-slate-700">{label}</span>
               <input type="checkbox" className="w-4 h-4 accent-green-500" checked={form[k]} onChange={(e) => set(k, e.target.checked)} />

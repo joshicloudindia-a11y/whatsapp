@@ -2,13 +2,13 @@ import type { Prisma } from "@prisma/client";
 
 const NUMERIC = [
   "monthlyPrice", "annualPrice", "sortOrder", "maxUsers", "maxBroadcasts",
-  "maxAutomations", "maxApiCalls", "maxAiCredits", "maxWhatsappNumbers",
+  "maxAutomations", "maxApiCalls", "maxAiCredits", "maxWhatsappNumbers", "maxFlowsPerMonth",
 ] as const;
 const STRINGS = [
   "name", "slug", "description", "currency",
   "stripePriceMonthly", "stripePriceAnnual", "razorpayPlanMonthly", "razorpayPlanAnnual",
 ] as const;
-const BOOLEANS = ["isActive", "isPopular"] as const;
+const BOOLEANS = ["isActive", "isPopular", "flowsEnabled"] as const;
 
 /** Allowlisted, type-coerced plan fields. Returns an error string on invalid input. */
 export function sanitizePlanInput(body: Record<string, unknown>): { data: Prisma.PlanConfigUpdateInput } | { error: string } {
@@ -17,6 +17,7 @@ export function sanitizePlanInput(body: Record<string, unknown>): { data: Prisma
     if (body[k] === undefined) continue;
     const n = Number(body[k]);
     if (!Number.isFinite(n) || n < 0) return { error: `${k} must be a non-negative number` };
+    if (!k.endsWith("Price") && n > 2_000_000_000) return { error: `${k} is too large` };
     data[k] = k.endsWith("Price") ? n : Math.floor(n);
   }
   for (const k of STRINGS) {

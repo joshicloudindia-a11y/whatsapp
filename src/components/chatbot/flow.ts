@@ -19,6 +19,9 @@ export interface NodeData {
   nodeType: NodeType;
   /** Message / question / handoff / closing text. */
   content?: string;
+  /** sendMessage: optional link button. */
+  buttonText?: string;
+  buttonUrl?: string;
   /** askQuestion: variable the answer is stored in. condition: variable to test. */
   variable?: string;
   /** askQuestion: reply buttons (up to 10). */
@@ -77,7 +80,9 @@ export const OPERATOR_LABEL: Record<Operator, string> = {
   equals: "equals", not_equals: "does not equal", contains: "contains", starts_with: "starts with", is_empty: "is empty", not_empty: "is not empty",
 };
 
-export const LIMITS = { nodes: 60, text: 4096, question: 1024, option: 24, options: 10, delay: 10, name: 80, description: 300, trigger: 500 };
+export const LIMITS = { nodes: 60, text: 4096, question: 1024, option: 24, options: 10, delay: 10, name: 80, description: 300, trigger: 500, linkText: 20, linkUrl: 1000 };
+/** https link with a real host; {{variables}} may only appear after the host. */
+export const isLink = (u: string) => /^https:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?([/?#]\S*)?$/.test(u);
 export const VAR_RE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 export const BUILTIN_VARS = ["name", "phone", "message"];
 
@@ -121,7 +126,11 @@ export function sanitizeFlow(rawNodes: unknown, rawEdges: unknown): { nodes: Flo
     const data: NodeData = { nodeType: type };
     const content = str(d.content, type === "askQuestion" ? LIMITS.question : LIMITS.text);
     if (content) data.content = content;
-    if (type === "askQuestion") {
+    if (type === "sendMessage") {
+      const t = str(d.buttonText, LIMITS.linkText), u = str(d.buttonUrl, LIMITS.linkUrl);
+      if (t) data.buttonText = t;
+      if (u) data.buttonUrl = u;
+    } else if (type === "askQuestion") {
       data.variable = str(d.variable, 40);
       data.options = (Array.isArray(d.options) ? d.options : []).slice(0, LIMITS.options).map((o) => str(o, LIMITS.option));
       data.saveToContact = d.saveToContact === true;
@@ -214,6 +223,10 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[]): FlowIssue[] 
     switch (n.type) {
       case "sendMessage":
         if (!c) err("Message is empty.");
+        if ((d.buttonText ?? "").trim() || (d.buttonUrl ?? "").trim()) {
+          if (!(d.buttonText ?? "").trim()) err("Give the link button a label, or clear its link.");
+          if (!isLink((d.buttonUrl ?? "").trim())) err("The link button needs a full https:// link.");
+        }
         break;
       case "askQuestion": {
         if (!c) err("Question is empty.");
@@ -287,6 +300,19 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       ["e1", "endFlow", -260, 620, {}],
       ["e2", "endFlow", -60, 780, {}],
     ], [["hi", "ask"], ["ask", "c1"], ["c1", "p", "true"], ["c1", "c2", "false"], ["p", "e1"], ["c2", "s", "true"], ["c2", "h", "false"], ["s", "e2"]]),
+  },
+  {
+    id: "order", name: "Order update", icon: "task_alt", color: "#f59e0b",
+    description: "Runs when a customer taps a reply button on your order message, e.g. \"Did not get the package\".",
+    triggerType: "TEMPLATE_RECEIVED", triggerValue: "Did not get the package",
+    build: () => make([
+      ["q", "askQuestion", 0, 0, { content: "Sorry about that, {{name}}. What happened with your order?", variable: "order_issue", saveToContact: true, options: ["Not received", "Wrong item", "Damaged item"] }],
+      ["o", "askQuestion", 0, 160, { content: "Please share your order number.", variable: "order_number", saveToContact: true, options: [] }],
+      ["c", "condition", 0, 320, { variable: "order_issue", operator: "equals", value: "Not received" }],
+      ["t", "sendMessage", -220, 480, { content: "You can track order {{order_number}} here. Our team is checking it too.", buttonText: "Track order", buttonUrl: "https://example.com/track?order={{order_number}}" }],
+      ["r", "sendMessage", 220, 480, { content: "We've noted the problem with order {{order_number}}. Our team will arrange a return or replacement." }],
+      ["h", "assignAgent", 0, 640, { agentId: "", content: "Connecting you with our team." }],
+    ], [["q", "o"], ["o", "c"], ["c", "t", "true"], ["c", "r", "false"], ["t", "h"], ["r", "h"]]),
   },
   {
     id: "faq", name: "FAQ", icon: "help", color: "#3b82f6",

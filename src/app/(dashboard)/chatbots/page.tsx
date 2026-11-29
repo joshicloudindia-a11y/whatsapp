@@ -20,7 +20,7 @@ interface Bot {
   triggerType: TriggerType; triggerValue: string | null; createdAt: string; updatedAt: string; nodeCount: number;
   stats: { sessions: number; active: number; last7d: number; lastTriggeredAt: string | null };
 }
-interface ListData { chatbots: Bot[]; canManage: boolean }
+interface ListData { chatbots: Bot[]; canManage: boolean; flows: { enabled: boolean; limit: number; used: number; remaining: number; planName: string } }
 
 const err = (e: unknown, f = "Something went wrong") => (e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? f;
 const fmt = (n: number) => n.toLocaleString("en-IN");
@@ -41,6 +41,9 @@ export default function ChatbotsPage() {
   });
   const bots = useMemo(() => data?.chatbots ?? [], [data]);
   const canManage = !!data?.canManage;
+  const flows = data?.flows;
+  const unlimited = (flows?.limit ?? 0) >= 999_999;
+  const blocked = !!flows && (!flows.enabled || flows.remaining === 0);
   const refresh = () => qc.invalidateQueries({ queryKey: ["chatbots"] });
 
   const list = useMemo(() => {
@@ -122,11 +125,22 @@ export default function ChatbotsPage() {
           <p className="text-sm text-slate-500 mt-0.5">Answer customers instantly with automated WhatsApp flows.</p>
         </div>
         {canManage && (
-          <button onClick={() => setCreating({})} className="self-start inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-green-500/25 hover:bg-[#1fb857]">
+          <button onClick={() => setCreating({})} disabled={blocked} className="disabled:opacity-50 disabled:cursor-not-allowed self-start inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-green-500/25 hover:bg-[#1fb857]">
             <Icon name="add" className="w-4 h-4" /> New chatbot
           </button>
         )}
       </div>
+
+      {flows && (
+        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border p-4 text-sm", blocked ? "border-amber-200 bg-amber-50 text-amber-900" : "border-slate-200/70 bg-white text-slate-600")}>
+          <p className="flex-1 min-w-[200px]">
+            {!flows.enabled ? `Chatbot flows aren't included in the ${flows.planName} plan. Existing flows won't reply.`
+              : unlimited ? `Unlimited new flows on the ${flows.planName} plan.`
+              : <><b>{fmt(flows.used)} of {fmt(flows.limit)}</b> new flows created this month ({flows.planName}).{blocked && " You can still edit existing flows."}</>}
+          </p>
+          {blocked && <a href="/settings?tab=billing" className="rounded-xl bg-white border border-amber-200 px-3.5 py-2 text-xs font-semibold">View plans</a>}
+        </div>
+      )}
 
       {bots.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
