@@ -48,8 +48,8 @@ export async function POST(req: NextRequest) {
     case "optIn":
     case "block":
     case "unblock": {
-      const data = action === "optOut" ? { optedOut: true } : action === "optIn" ? { optedOut: false } : action === "block" ? { isBlocked: true } : { isBlocked: false };
-      const r = await prisma.contact.updateMany({ where: { id: { in: ids }, organizationId: member.organizationId }, data });
+      const data = action === "optOut" ? { optedOut: true } : action === "optIn" ? { optedOut: false, optInSource: "manual" } : action === "block" ? { isBlocked: true } : { isBlocked: false };
+      const r = await prisma.contact.updateMany({ where: { id: { in: ids }, organizationId: member.organizationId, ...("optedOut" in data && { optedOut: !data.optedOut }) }, data });
       return NextResponse.json({ updated: r.count });
     }
     case "delete": {

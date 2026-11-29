@@ -36,7 +36,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Payment verification failed. Please contact support." }, { status: 400 });
   }
 
-  const plan = planTierFromSlug(body.planSlug);
+  // The signature only proves *a* payment happened. What was bought, by whom and for how much comes from
+  // Razorpay's own order/payment, never from the browser.
+  let order, payment;
+  try {
+    [order, payment] = await Promise.all([
+      getRazorpay().orders.fetch(body.razorpay_order_id),
+      getRazorpay().payments.fetch(body.razorpay_payment_id),
+    ]);
+  } catch (err) {
+    console.error("[billing] Razorpay lookup failed", err);
+    return NextResponse.json({ error: "Could not confirm the payment with Razorpay. Please try again in a moment." }, { status: 502 });
+  }
+  const notes = (order.notes ?? {}) as Record<string, unknown>;
+  const paidSlug = String(notes.planSlug ?? "");
+  const paidInterval = notes.interval === "annual" ? "annual" : "monthly";
+  if (
+    notes.organizationId !== orgId || !paidSlug || payment.order_id !== order.id ||
+    Number(payment.amount) !== Number(order.amount) || payment.currency !== order.currency ||
+    !["authorized", "captured"].includes(payment.status)
+  ) {
+    return NextResponse.json({ error: "This payment doesn't match your order. Please contact support." }, { status: 400 });
+  }
+  // A payment activates a plan once; replaying it must not extend the period.
+  const [used, activeSub] = await Promise.all([
+    prisma.payment.findUnique({ where: { providerPaymentId: body.razorpay_payment_id }, select: { id: true } }),
+    prisma.subscription.findFirst({ where: { stripeSubscriptionId: `rzp_${body.razorpay_payment_id}` }, select: { id: true } }),
+  ]);
+  if (used || activeSub) return NextResponse.json({ success: true, alreadyProcessed: true });
+  body.planSlug = paidSlug;
+  body.interval = paidInterval;
+
+  const plan = planTierFromSlug(paidSlug);
   const paid = {
     plan,
     status: "ACTIVE" as const,

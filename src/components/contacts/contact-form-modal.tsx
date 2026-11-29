@@ -25,6 +25,7 @@ export function ContactFormModal({ contact, tagSuggestions, onClose, onSaved }: 
   const [notes, setNotes] = useState(contact?.notes ?? "");
   const [optedOut, setOptedOut] = useState(contact?.optedOut ?? false);
   const [isBlocked, setIsBlocked] = useState(contact?.isBlocked ?? false);
+  const [consent, setConsent] = useState(false);
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -38,7 +39,7 @@ export function ContactFormModal({ contact, tagSuggestions, onClose, onSaved }: 
     setTouched(true);
     if (!valid) return;
     setSaving(true);
-    const body = { phone, name: name.trim() || null, email: email.trim() || null, stage, tags, notes: notes.trim() || null, optedOut, isBlocked };
+    const body = { phone, name: name.trim() || null, email: email.trim() || null, stage, tags, notes: notes.trim() || null, optedOut, isBlocked, ...(!editing && { consentConfirmed: consent }) };
     try {
       const r = editing ? await axios.patch(`/api/contacts/${contact!.id}`, body) : await axios.post("/api/contacts", body);
       toast.success(editing ? "Contact updated" : "Contact added");
@@ -119,6 +120,7 @@ export function ContactFormModal({ contact, tagSuggestions, onClose, onSaved }: 
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={5000} rows={3} placeholder="Anything your team should know…" className={cn(inputCls, "resize-y")} />
         </label>
 
+        {!editing && <Toggle checked={consent} onChange={setConsent} label="Agreed to WhatsApp messages" hint="Records today as their opt-in. Leave off if they haven't agreed." />}
         <div className="grid gap-2 sm:grid-cols-2">
           <Toggle checked={optedOut} onChange={setOptedOut} label="Opted out" hint="Asked not to receive marketing; skipped by broadcasts" />
           <Toggle checked={isBlocked} onChange={setIsBlocked} danger label="Blocked" hint="Spam or unwanted contact; skipped by broadcasts" />

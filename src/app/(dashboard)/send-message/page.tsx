@@ -136,6 +136,11 @@ export default function SendMessagePage() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         {/* Composer */}
         <form onSubmit={send} className="rounded-2xl border border-slate-200/70 bg-white p-4 sm:p-5 shadow-sm space-y-4 self-start">
+          <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-center text-xs font-semibold">
+            <span aria-current="true" className="rounded-lg bg-white py-2 text-slate-900 shadow-sm">Single send</span>
+            <Link href="/broadcasts?new=1" className="rounded-lg py-2 text-slate-500 hover:text-slate-800">Bulk / schedule</Link>
+          </div>
+
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-slate-600">From (WhatsApp number)</span>
             <select className={inputCls} value={account?.id ?? ""} onChange={(e) => setAccountId(e.target.value)} disabled={isLoading || !accounts.length}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { toast } from "sonner";
@@ -11,7 +12,7 @@ import { MEDIA_RULES, templateMediaHeader } from "@/components/templates/templat
 type BStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "PAUSED" | "FAILED";
 interface Broadcast {
   id: string; name: string; status: BStatus; scheduledAt: string | null; startedAt: string | null; completedAt: string | null; createdAt: string;
-  totalCount: number; sentCount: number; deliveredCount: number; readCount: number; failedCount: number;
+  totalCount: number; sentCount: number; deliveredCount: number; readCount: number; failedCount: number; repliedCount: number;
   template: { name: string; category: string } | null; whatsappAccount: { displayName: string; phoneNumber: string };
 }
 interface ListData {
@@ -21,7 +22,7 @@ interface ListData {
   canSend: boolean;
 }
 interface Template { id: string; name: string; language: string; category: string; body: string; status: string; headerType?: string | null; headerContent?: string | null; footer?: string | null; buttons?: unknown }
-interface Account { id: string; displayName: string; phoneNumber: string; isActive: boolean }
+interface Account { id: string; displayName: string; phoneNumber: string; isActive: boolean; qualityRating: string | null; messagingLimit: string | null }
 type VarSource = { source: "name" | "phone" | "email" | "text"; value: string };
 
 const err = (e: unknown, f = "Something went wrong") => (e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? f;
@@ -68,7 +69,8 @@ export default function BroadcastsPage() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<"ALL" | BStatus>("ALL");
   const [search, setSearch] = useState("");
-  const [creating, setCreating] = useState(false);
+  const params = useSearchParams();
+  const [creating, setCreating] = useState(() => params.get("new") === "1");
   const [viewing, setViewing] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -251,6 +253,8 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
   });
 
   const accounts = (acc ?? []).filter((a) => a.isActive);
+  const selectedAccount = accounts.find((a) => a.id === accountId);
+  const [tplSearch, setTplSearch] = useState("");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!accountId && accounts.length === 1) setAccountId(accounts[0].id);
@@ -339,8 +343,15 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
                     </select>
                     {acc && !accounts.length && <span className="block text-[11px] text-red-500">No active WhatsApp number. Connect one in Settings → WhatsApp.</span>}
                   </label>
+                  {selectedAccount && (
+                    <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+                      <span>Quality: <b className="text-slate-800">{selectedAccount.qualityRating ?? "Not rated yet"}</b></span>
+                      <span>Messaging limit: <b className="text-slate-800">{selectedAccount.messagingLimit?.replace("TIER_", "") ?? "Unknown"}</b></span>
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <span className="text-xs font-semibold text-slate-600">Template</span>
+                    {(tpl?.length ?? 0) > 6 && <input className={input} value={tplSearch} onChange={(e) => setTplSearch(e.target.value)} placeholder="Search templates" aria-label="Search templates" />}
                     {tpl && !tpl.length ? (
                       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
                         <p>No approved templates in ChatFlow yet. If you already have templates in Meta (e.g. <code>hello_world</code>), import them now, or <a href="/templates" className="font-semibold underline">create one</a> and wait for approval.</p>
@@ -351,7 +362,7 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
                       </div>
                     ) : (
                       <div className="grid gap-2 sm:grid-cols-2">
-                        {tpl?.map((t) => (
+                        {tpl?.filter((t) => `${t.name} ${t.body} ${t.category}`.toLowerCase().includes(tplSearch.trim().toLowerCase())).map((t) => (
                           <button key={t.id} type="button" onClick={() => pickTemplate(t.id)}
                             className={cn("text-left rounded-xl border-2 p-3 transition", templateId === t.id ? "border-green-500 bg-green-50/40" : "border-slate-200 hover:border-slate-300")}>
                             <p className="text-sm font-semibold text-slate-900 truncate">{t.name}</p>
@@ -629,6 +640,26 @@ function PhonePreview({ template, businessName, valueFor, mediaUrl, placeholders
 }
 
 // ─── Report drawer ───────────────────────────────────────────────────────────
+/** Campaign performance: one bar per message status, scaled to the audience size. */
+function CampaignChart({ b }: { b: Broadcast }) {
+  const bars = [["Recipients", b.totalCount, "bg-slate-400"], ["Sent", b.sentCount, "bg-sky-400"], ["Delivered", b.deliveredCount, "bg-green-400"], ["Read", b.readCount, "bg-[#25D366]"], ["Replied", b.repliedCount, "bg-violet-400"], ["Failed", b.failedCount, "bg-red-400"]] as const;
+  const max = Math.max(1, ...bars.map(([, v]) => v));
+  return (
+    <figure className="rounded-2xl border border-slate-200 p-4">
+      <figcaption className="text-xs font-bold text-slate-700">Campaign performance</figcaption>
+      <div className="mt-4 grid grid-cols-6 gap-2">
+        {bars.map(([label, v, color]) => (
+          <div key={label} className="flex h-40 flex-col items-center justify-end min-w-0">
+            <span className="text-[11px] font-bold text-slate-700 tabular-nums">{fmt(v)}</span>
+            <div className={cn("mt-1 w-full max-w-10 rounded-t-md", color)} style={{ height: `${Math.max(v ? 3 : 1, (v / max) * 100)}px` }} />
+            <span className="mt-1.5 max-w-full truncate text-[10px] text-slate-500">{label}</span>
+          </div>
+        ))}
+      </div>
+    </figure>
+  );
+}
+
 function ReportDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [filter, setFilter] = useState<string>("");
   const [page, setPage] = useState(1);
@@ -656,8 +687,9 @@ function ReportDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
         {!b ? <div className="p-5 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse" />)}</div> : (
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[["Sent", b.sentCount, b.totalCount], ["Delivered", b.deliveredCount, b.sentCount], ["Read", b.readCount, b.deliveredCount], ["Failed", b.failedCount, b.totalCount]].map(([k, v, of]) => (
+            <CampaignChart b={b} />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {[["Recipients", b.totalCount, b.totalCount], ["Sent", b.sentCount, b.totalCount], ["Delivered", b.deliveredCount, b.sentCount], ["Read", b.readCount, b.deliveredCount], ["Replied", b.repliedCount, b.deliveredCount], ["Failed", b.failedCount, b.totalCount]].map(([k, v, of]) => (
                 <div key={k as string} className="rounded-xl bg-slate-50 p-3">
                   <p className="text-[11px] text-slate-500">{k}</p>
                   <p className="text-lg font-bold text-slate-900 tabular-nums">{fmt(v as number)}</p>

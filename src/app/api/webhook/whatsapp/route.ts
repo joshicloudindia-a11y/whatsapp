@@ -8,6 +8,7 @@ import { handleCallsEntry } from "@/lib/calling"; // [calls]
 import { emitContactCreated, emitMessageReceived, emitMessageStatus } from "@/lib/outgoing-webhooks"; // [webhooks]
 import { runChatbotForInbound } from "@/lib/chatbot-runtime"; // [chatbot]
 import { runInboundAutomations } from "@/lib/automation-runtime"; // [automation]
+import { handleAccountEvents } from "@/lib/account-events"; // [account]
 import { recordBroadcastReply } from "@/lib/broadcast-replies"; // [broadcast]
 
 export const dynamic = "force-dynamic";
@@ -77,6 +78,7 @@ export async function POST(req: NextRequest) {
 
 async function processPayload(body: any) {
   for (const entry of body.entry ?? []) {
+    await handleAccountEvents(entry); // [account] template status, number quality, account bans. Never throws.
     for (const { messages, statuses, phoneNumberId, contacts } of parseWebhookMessage(entry)) {
       try {
         // Look up account by phoneNumberId (most precise), fall back to WABA ID
@@ -135,7 +137,7 @@ async function handleInboundMessage(msg: any, waAccount: any, contacts: any[]) {
   })); // [webhooks]
   const contact = await prisma.contact.upsert({
     where: { organizationId_phone: { organizationId: waAccount.organizationId, phone } },
-    create: { organizationId: waAccount.organizationId, phone, name: contactName, optInAt: new Date(), optInSource: "inbound_message" },
+    create: { organizationId: waAccount.organizationId, phone, name: contactName },
     update: { name: contactName ?? undefined, lastSeenAt: new Date() },
   });
 

@@ -79,6 +79,10 @@ export async function POST(req: NextRequest) {
     components.push({ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: bodyVals[0] }] });
   }
 
+  const known = await prisma.contact.findUnique({ where: { organizationId_phone: { organizationId: orgId, phone: to } }, select: { optedOut: true, isBlocked: true } });
+  if (known?.optedOut) return bad("This contact has opted out of messages", 422);
+  if (known?.isBlocked) return bad("This contact is blocked", 422);
+
   const payload = {
     messaging_product: "whatsapp",
     recipient_type: "individual",

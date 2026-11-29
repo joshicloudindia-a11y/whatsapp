@@ -51,10 +51,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid contact details" }, { status: 400 });
   const b = parsed.data;
 
-  const existing = await prisma.contact.findFirst({ where: { id, organizationId: member.organizationId }, select: { id: true } });
+  const existing = await prisma.contact.findFirst({ where: { id, organizationId: member.organizationId }, select: { id: true, optedOut: true } });
   if (!existing) return NextResponse.json({ error: "Contact not found" }, { status: 404 });
 
-  const data: { phone?: string; name?: string | null; email?: string | null; stage?: (typeof STAGES)[number]; notes?: string | null; optedOut?: boolean; isBlocked?: boolean } = {};
+  const data: { phone?: string; name?: string | null; email?: string | null; stage?: (typeof STAGES)[number]; notes?: string | null; optedOut?: boolean; optInSource?: string; isBlocked?: boolean } = {};
   if (b.phone !== undefined) {
     const p = normalizePhone(b.phone);
     if ("error" in p) return NextResponse.json({ error: p.error }, { status: 400 });
@@ -68,7 +68,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
   if (b.stage !== undefined) data.stage = b.stage;
   if (b.notes !== undefined) data.notes = b.notes?.trim() || null;
-  if (b.optedOut !== undefined) data.optedOut = b.optedOut;
+  // Only a real change touches the consent record (saving the form unchanged must not).
+  if (b.optedOut !== undefined && b.optedOut !== existing.optedOut) {
+    data.optedOut = b.optedOut;
+    if (!b.optedOut) data.optInSource = "manual";
+  }
   if (b.isBlocked !== undefined) data.isBlocked = b.isBlocked;
 
   try {
