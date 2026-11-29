@@ -5,45 +5,52 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { TemplateButton } from "./template-utils";
 
-/** Renders WhatsApp inline formatting (*bold*, _italic_, ~strike~, ```mono```) without HTML injection. */
-function formatInline(text: string, keyBase: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  const re = /(```[^`]+```|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
+const INLINE = /(```[^`]+```|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
+// Variables become one private-use character each, so formatting can wrap them (*{{1}} items*) and values are never reformatted.
+const VAR_BASE = 0xe000;
+
+/** Renders WhatsApp inline formatting (*bold*, _italic_, ~strike~, ```mono```, nested) without HTML injection. */
+function formatInline(text: string, key: string, leaf: (s: string, k: string) => ReactNode): ReactNode[] {
+  // Markers only count at word edges, so file_name_2 and links stay as typed.
+  const word = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+  const toks: string[] = [];
   let last = 0;
-  let m: RegExpExecArray | null;
-  let i = 0;
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    const tok = m[0];
-    const k = `${keyBase}-${i++}`;
-    if (tok.startsWith("```")) out.push(<code key={k} className="font-mono text-[12px]">{tok.slice(3, -3)}</code>);
-    else if (tok[0] === "*") out.push(<strong key={k}>{tok.slice(1, -1)}</strong>);
-    else if (tok[0] === "_") out.push(<em key={k}>{tok.slice(1, -1)}</em>);
-    else out.push(<s key={k}>{tok.slice(1, -1)}</s>);
-    last = m.index + tok.length;
+  for (const m of text.matchAll(INLINE)) {
+    if (word(text[m.index - 1]) || word(text[m.index + m[0].length])) continue;
+    toks.push(text.slice(last, m.index), m[0]);
+    last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+  toks.push(text.slice(last));
+  return toks.map((tok, i) => {
+    if (!tok) return null;
+    if (i % 2 === 0) return <Fragment key={`${key}-${i}`}>{leaf(tok, `${key}-${i}`)}</Fragment>;
+    const k = `${key}-${i}`;
+    if (tok.length > 6 && tok.startsWith("```") && tok.endsWith("```")) return <code key={k} className="font-mono text-[12px]">{leaf(tok.slice(3, -3), k)}</code>;
+    if (tok.length > 2 && tok[0] === tok[tok.length - 1] && "*_~".includes(tok[0])) {
+      const inner = formatInline(tok.slice(1, -1), k, leaf);
+      return tok[0] === "*" ? <strong key={k}>{inner}</strong> : tok[0] === "_" ? <em key={k}>{inner}</em> : <s key={k}>{inner}</s>;
+    }
+    return <Fragment key={k}>{leaf(tok, k)}</Fragment>;
+  });
 }
 
 /** Substitutes {{n}} with sample values (highlighted) and applies formatting. */
 export function RichText({ text, examples = [], highlight = true }: { text: string; examples?: string[]; highlight?: boolean }) {
-  const parts = text.split(/(\{\{\s*\d+\s*\}\})/g);
-  return (
-    <>
-      {parts.map((p, i) => {
-        const v = p.match(/^\{\{\s*(\d+)\s*\}\}$/);
-        if (!v) return <Fragment key={i}>{formatInline(p, String(i))}</Fragment>;
-        const ex = examples[Number(v[1]) - 1]?.trim();
-        if (!highlight) return <Fragment key={i}>{ex || p}</Fragment>;
-        return (
-          <span key={i} className={cn("rounded px-0.5", ex ? "bg-green-100/80 text-green-900" : "bg-amber-100 text-amber-800 font-mono text-[11px]")}>
-            {ex || p}
-          </span>
-        );
-      })}
-    </>
-  );
+  const coded = text.replace(/\{\{\s*(\d{1,3})\s*\}\}/g, (_, n: string) => String.fromCharCode(VAR_BASE + Number(n)));
+  const leaf = (s: string, k: string) =>
+    s.split(/([-])/).filter(Boolean).map((part, i) => {
+      const n = part.charCodeAt(0) - VAR_BASE;
+      if (part.length !== 1 || n < 0 || n > 999) return part;
+      const ex = examples[n - 1]?.trim();
+      const shown = ex || `{{${n}}}`;
+      if (!highlight) return <Fragment key={`${k}v${i}`}>{shown}</Fragment>;
+      return (
+        <span key={`${k}v${i}`} className={cn("rounded px-0.5", ex ? "bg-green-100/80 text-green-900" : "bg-amber-100 text-amber-800 font-mono text-[11px]")}>
+          {shown}
+        </span>
+      );
+    });
+  return <>{formatInline(coded, "t", leaf)}</>;
 }
 
 const BTN_ICON: Record<string, string> = { URL: "language", PHONE_NUMBER: "smartphone", QUICK_REPLY: "chat", OTP: "content_copy", COPY_CODE: "content_copy" };

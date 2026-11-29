@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { cn, timeAgo } from "@/lib/utils";
 import { useGroups } from "@/components/contacts/groups-modal";
-import { MEDIA_RULES, templateMediaHeader } from "@/components/templates/template-utils";
+import { RichText } from "@/components/templates/template-preview";
+import { MEDIA_RULES, parseExtras, templateMediaHeader } from "@/components/templates/template-utils";
 
 type BStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "PAUSED" | "FAILED";
 interface Broadcast {
@@ -551,7 +552,10 @@ function PhonePreview({ template, businessName, valueFor, mediaUrl, placeholders
     });
   }, [template, placeholders, valueFor]);
 
-  const buttons: PreviewButton[] = Array.isArray(template?.buttons) ? (template!.buttons as PreviewButton[]).filter((b) => b?.text).slice(0, 10) : [];
+  const buttons: PreviewButton[] = parseExtras(template?.buttons).buttons.filter((b) => b?.text).slice(0, 10);
+  // {{1}} may appear more than once, so values are indexed by variable number.
+  const values: string[] = [];
+  placeholders.forEach((p, i) => { const v = valueFor(i); values[Number(p.slice(2, -2)) - 1] = v.text === p ? "" : v.text; });
   const btnIcon = (t?: string) => (t === "URL" ? "language" : t === "PHONE_NUMBER" ? "call" : t === "OTP" ? "content_copy" : "reply");
   const length = template ? segments.reduce((n, s) => n + s.text.length, 0) : 0;
   const missing = segments.filter((s) => s.var && s.missing).length;
@@ -603,9 +607,7 @@ function PhonePreview({ template, businessName, valueFor, mediaUrl, placeholders
                     <p className="text-[12.5px] font-bold text-slate-900 mb-1">{template.headerContent}</p>
                   )}
                   <p className="text-[12.5px] leading-snug text-slate-900 whitespace-pre-wrap break-words">
-                    {segments.map((sg, i) => sg.var ? (
-                      <span key={i} className={cn("rounded px-0.5 font-semibold", sg.missing ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800")}>{sg.text}</span>
-                    ) : <span key={i}>{sg.text}</span>)}
+                    {template && <RichText text={template.body} examples={values} />}
                   </p>
                   {template.footer && <p className="mt-1 text-[10.5px] text-slate-400">{template.footer}</p>}
                   <p className="mt-0.5 text-right text-[9px] text-slate-400">10:42 am</p>
@@ -700,7 +702,7 @@ function ReportDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
             <CampaignChart b={b} />
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {[["Recipients", b.totalCount, b.totalCount], ["Sent", b.sentCount, b.totalCount], ["Delivered", b.deliveredCount, b.sentCount], ["Read", b.readCount, b.deliveredCount], ["Replied", b.repliedCount, b.deliveredCount], ["Failed", b.failedCount, b.totalCount]].map(([k, v, of]) => (
+              {[["Recipients", b.totalCount, b.totalCount], ["Sent", b.sentCount, b.totalCount], ["Delivered", b.deliveredCount, b.sentCount], ["Read", b.readCount, b.deliveredCount], ["Replied", b.repliedCount, b.sentCount], ["Failed", b.failedCount, b.totalCount]].map(([k, v, of]) => (
                 <div key={k as string} className="rounded-xl bg-slate-50 p-3">
                   <p className="text-[11px] text-slate-500">{k}</p>
                   <p className="text-lg font-bold text-slate-900 tabular-nums">{fmt(v as number)}</p>
@@ -709,7 +711,7 @@ function ReportDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               ))}
             </div>
             <Funnel b={b} />
-            {b.template?.body && <div className="rounded-2xl bg-[#efeae2] p-3"><p className="max-w-[90%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 text-[13px] whitespace-pre-wrap">{b.template.body}</p></div>}
+            {b.template?.body && <div className="rounded-2xl bg-[#efeae2] p-3"><p className="max-w-[90%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 text-[13px] whitespace-pre-wrap"><RichText text={b.template.body} highlight={false} /></p></div>}
             <div className="space-y-2">
               <div className="flex gap-1 overflow-x-auto no-scrollbar">
                 {["", "PENDING", "SENT", "DELIVERED", "READ", "FAILED"].map((s) => (

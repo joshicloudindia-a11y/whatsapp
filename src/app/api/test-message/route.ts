@@ -25,7 +25,7 @@ export async function GET() {
     }),
     prisma.messageTemplate.findMany({
       where: { organizationId: member.organizationId, status: "APPROVED" },
-      select: { id: true, name: true, language: true, category: true, headerType: true, headerContent: true, body: true, footer: true },
+      select: { id: true, name: true, language: true, category: true, headerType: true, headerContent: true, body: true, footer: true, buttons: true },
       orderBy: { name: "asc" },
     }),
   ]);

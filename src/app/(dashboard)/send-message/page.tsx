@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { toast } from "sonner";
+import { RichText } from "@/components/templates/template-preview";
+import { parseExtras } from "@/components/templates/template-utils";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
 interface Account { id: string; displayName: string; phoneNumber: string; phoneNumberId: string }
 interface Template {
   id: string; name: string; language: string; category: string; headerType: string | null; headerContent: string | null;
-  body: string; footer: string | null; bodyVars: number; headerVars: number; headerMedia: string | null;
+  body: string; footer: string | null; buttons: unknown; bodyVars: number; headerVars: number; headerMedia: string | null;
 }
 type Status = "PENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
 interface SentMessage { id: string; status: Status; wamid: string | null; failureReason: string | null; createdAt: string; updatedAt: string }
@@ -194,8 +196,13 @@ export default function SendMessagePage() {
                   </div>
                 )}
                 {preview.header && <p className="font-semibold">{preview.header}</p>}
-                <p className="whitespace-pre-wrap break-words">{preview.body}</p>
+                <p className="whitespace-pre-wrap break-words"><RichText text={tpl!.body} examples={bodyVars} /></p>
                 {preview.footer && <p className="text-[11px] text-slate-500">{preview.footer}</p>}
+                {parseExtras(tpl?.buttons).buttons.filter((b) => b.text).map((b, i) => (
+                  <p key={i} className="flex items-center justify-center gap-1.5 border-t border-black/5 pt-1.5 text-xs font-semibold text-[#0b93f6]">
+                    <Icon name={b.type === "URL" ? "language" : b.type === "PHONE_NUMBER" ? "call" : "reply"} className="w-3.5 h-3.5" /> {b.text}
+                  </p>
+                ))}
               </div>
             </div>
           )}

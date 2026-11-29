@@ -131,14 +131,16 @@ async function handleInboundMessage(msg: any, waAccount: any, contacts: any[]) {
   const contactInfo = contacts?.find((c: any) => c.wa_id === phone);
   const contactName = contactInfo?.profile?.name;
 
-  const contactIsNew = !(await prisma.contact.findUnique({
+  const knownContact = await prisma.contact.findUnique({
     where: { organizationId_phone: { organizationId: waAccount.organizationId, phone } },
-    select: { id: true },
-  })); // [webhooks]
+    select: { name: true },
+  });
+  const contactIsNew = !knownContact; // [webhooks]
   const contact = await prisma.contact.upsert({
     where: { organizationId_phone: { organizationId: waAccount.organizationId, phone } },
     create: { organizationId: waAccount.organizationId, phone, name: contactName },
-    update: { name: contactName ?? undefined, lastSeenAt: new Date() },
+    // The WhatsApp profile name only fills a blank: a name saved by the team or an import is never replaced.
+    update: { ...(!knownContact?.name?.trim() && contactName && { name: contactName }), lastSeenAt: new Date() },
   });
 
   let conversation = await prisma.conversation.findFirst({

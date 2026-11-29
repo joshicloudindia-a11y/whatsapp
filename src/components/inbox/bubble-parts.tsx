@@ -122,7 +122,9 @@ export function ContactsCard({ m }: { m: ChatMessage }) {
 export function InteractivePreview({ x }: { x: MessageExtras }) {
   const buttons = x.action?.buttons?.map((b) => b.reply?.title).filter(Boolean) as string[] | undefined;
   const rows = x.action?.sections?.flatMap((s) => s.rows ?? []) ?? [];
-  if (!buttons?.length && !x.action?.button) return null;
+  const link = (x.action as { parameters?: { display_text?: string; url?: string } } | undefined)?.parameters;
+  const href = link?.url && /^https:\/\//i.test(link.url) ? link.url : null;
+  if (!buttons?.length && !x.action?.button && !href) return null;
   return (
     <div className="mt-1.5 space-y-1">
       {x.footer?.text && <p className="text-[11px] text-slate-500">{x.footer.text}</p>}
@@ -131,6 +133,11 @@ export function InteractivePreview({ x }: { x: MessageExtras }) {
           <Icon name="reply" className="w-3.5 h-3.5" /> {t}
         </div>
       ))}
+      {href && (
+        <a href={href} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 rounded-lg border-t border-black/5 bg-white/60 py-1.5 text-[13px] font-semibold text-sky-700 hover:bg-white">
+          <Icon name="link" className="w-3.5 h-3.5" /> {link?.display_text || "Open link"}
+        </a>
+      )}
       {x.action?.button && (
         <details className="rounded-lg bg-white/60">
           <summary className="cursor-pointer list-none flex items-center justify-center gap-1 py-1.5 text-[13px] font-semibold text-sky-700">

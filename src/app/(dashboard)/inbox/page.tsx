@@ -10,6 +10,7 @@ import { useSession } from "next-auth/react";
 import { Icon } from "@/components/ui/icon";
 import { ContactTags, RecentCampaigns } from "@/components/inbox/contact-extras";
 import { LeadStatus } from "@/components/leads/lead-status";
+import { RichText } from "@/components/templates/template-preview";
 import { ContactFollowUps } from "@/components/reminders/follow-ups";
 import { STAGES, STAGE_META, type Stage } from "@/components/contacts/shared";
 import { pusherClient, PUSHER_EVENTS, orgChannel, conversationChannel, REALTIME_ENABLED } from "@/lib/pusher";
@@ -103,7 +104,7 @@ function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg"
 function preview(m?: ListConversation["messages"][number]) {
   if (!m) return "No messages yet";
   if (m.type === "LOCATION") return "Location";
-  if (m.content) return m.content;
+  if (m.content) return m.content.replace(/(^|[^\p{L}\p{N}])([*_~])([^*_~\n]+)\2(?![\p{L}\p{N}])/gu, "$1$3");
   const map: Record<string, string> = { IMAGE: "Photo", VIDEO: "Video", AUDIO: "Voice message", DOCUMENT: "Document", STICKER: "Sticker", LOCATION: "Location", CONTACTS: "Contact card", INTERACTIVE: "Interactive message", TEMPLATE: "Template message", SYSTEM: "Call" };
   return map[m.type] ?? `[${m.type.toLowerCase()}]`;
 }
@@ -508,21 +509,21 @@ function ChatArea({ conversationId, meta, onBack, onOpenConversation }: { conver
               <CallButtons conversationId={conversationId} windowOpen={win.open}
                 contact={{ id: detail.contact.id, name: detail.contact.name, phone: detail.contact.phone, isBlocked: detail.contact.isBlocked, optedOut: detail.contact.optedOut }} />
               <select value={detail.assignedAgent?.id ?? ""} onChange={(e) => assign(e.target.value)} aria-label="Assign conversation"
-                className="hidden lg:block max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/30">
+                className={cn(showInfo ? "hidden 2xl:block" : "hidden lg:block", "max-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500/30")}>
                 <option value="">Unassigned</option>
                 {meta?.members.map((m) => <option key={m.id} value={m.id}>{m.id === meta.me.userId ? `${m.name ?? m.email} (me)` : m.name ?? m.email}</option>)}
               </select>
               {detail.status === "RESOLVED" ? (
                 <button onClick={() => setStatus("OPEN")} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                  <Icon name="refresh" className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Reopen</span>
+                  <Icon name="refresh" className="w-3.5 h-3.5" /> <span className={showInfo ? "hidden 2xl:inline" : "hidden sm:inline"}>Reopen</span>
                 </button>
               ) : (
                 <button onClick={() => setStatus("RESOLVED")} className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1fb857]">
-                  <Icon name="check_circle" className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Resolve</span>
+                  <Icon name="check_circle" className="w-3.5 h-3.5" /> <span className={showInfo ? "hidden 2xl:inline" : "hidden sm:inline"}>Resolve</span>
                 </button>
               )}
               <button onClick={() => setSearchOpen((s) => !s)} aria-label="Search in chat" aria-pressed={searchOpen}
-                className={cn("hidden sm:flex w-9 h-9 items-center justify-center rounded-lg border", searchOpen ? "border-green-200 bg-green-50 text-green-700" : "border-slate-200 text-slate-500 hover:bg-slate-50")}>
+                className={cn(showInfo ? "hidden 2xl:flex" : "hidden sm:flex", "w-9 h-9 items-center justify-center rounded-lg border", searchOpen ? "border-green-200 bg-green-50 text-green-700" : "border-slate-200 text-slate-500 hover:bg-slate-50")}>
                 <Icon name="search" className="w-4 h-4" />
               </button>
               <button onClick={() => setShowInfo((s) => !s)} aria-label="Contact details" aria-pressed={showInfo}
@@ -760,7 +761,7 @@ function Bubble({ m, grouped, myUserId, contactName, search, flash, quoted, canS
         {m.type === "INTERACTIVE" && own && x.header?.text && <p className="text-[13px] font-bold">{x.header.text}</p>}
         {body}
         <div className={cn(padded && "px-2")}>
-          {text && <p className={cn("text-[14px] leading-snug whitespace-pre-wrap break-words", isMedia && "mt-1")}>{highlight(text, search)}</p>}
+          {text && <p className={cn("text-[14px] leading-snug whitespace-pre-wrap break-words", isMedia && "mt-1")}>{search ? highlight(text, search) : <RichText text={text} highlight={false} />}</p>}
           {caption && <p className="text-[13px] text-slate-700 mt-1 whitespace-pre-wrap break-words">{highlight(caption, search)}</p>}
         </div>
         {m.type === "INTERACTIVE" && own && <InteractivePreview x={x} />}
