@@ -99,6 +99,9 @@ export async function POST(req: NextRequest) {
   } else if (aud.mode === "stage") {
     if (!STAGES.includes(aud.stage)) return NextResponse.json({ error: "Pick a stage" }, { status: 400 });
     where.stage = aud.stage;
+  } else if (aud.mode === "group") {
+    if (!aud.groupId) return NextResponse.json({ error: "Pick a group" }, { status: 400 });
+    where.groups = { some: { groupId: String(aud.groupId), group: { organizationId } } };
   } else if (aud.mode === "contacts") {
     const ids = Array.isArray(aud.contactIds) ? aud.contactIds.map(String).slice(0, 10000) : [];
     if (!ids.length) return NextResponse.json({ error: "Select at least one contact" }, { status: 400 });

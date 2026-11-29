@@ -41,6 +41,7 @@ model Organization {
   usageLogs        UsageLog[]
   reminders        Reminder[]
   payments         Payment[]
+  contactGroups    ContactGroup[]
 
   @@index([slug])
 }
@@ -326,6 +327,7 @@ model Contact {
   conversations Conversation[]
   broadcastLogs BroadcastRecipient[]
   reminders     Reminder[]
+  groups        ContactGroupMember[]
 
   @@unique([organizationId, phone])
   @@index([organizationId])
@@ -954,4 +956,28 @@ model Payment {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, paidAt])
+}
+
+model ContactGroup {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      ContactGroupMember[]
+
+  @@unique([organizationId, name])
+}
+
+model ContactGroupMember {
+  groupId   String
+  contactId String
+  createdAt DateTime @default(now())
+
+  group   ContactGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  contact Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, contactId])
+  @@index([contactId])
 }

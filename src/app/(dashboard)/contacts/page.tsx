@@ -13,6 +13,7 @@ import {
 import { Avatar, Modal, Spinner, StagePill, TagChip, TagInput, errMsg, fmt, inputCls } from "@/components/contacts/ui";
 import { ContactFormModal } from "@/components/contacts/contact-form-modal";
 import { ContactDrawer } from "@/components/contacts/contact-drawer";
+import { GroupsModal, useGroups } from "@/components/contacts/groups-modal";
 import { ImportModal } from "@/components/contacts/import-modal";
 
 interface ListData { contacts: ContactRow[]; total: number; page: number; limit: number; pages: number }
@@ -35,12 +36,15 @@ export default function ContactsPage() {
   const search = useDebounced(searchInput.trim());
   const [stage, setStage] = useState<"" | Stage>("");
   const [tag, setTag] = useState("");
+  const [group, setGroup] = useState("");
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const { data: groups } = useGroups();
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<Sort>("newest");
   const [limit, setLimit] = useState(25);
 
   // Page resets to 1 whenever any filter changes (derived, no effect needed).
-  const filterKey = JSON.stringify([search, stage, tag, status, sort, limit]);
+  const filterKey = JSON.stringify([search, stage, tag, group, status, sort, limit]);
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
   const page = pageState.key === filterKey ? pageState.page : 1;
   const setPage = (p: number) => setPageState({ key: filterKey, page: p });
@@ -53,7 +57,7 @@ export default function ContactsPage() {
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const filterParams = { search: search || undefined, stage: stage || undefined, tag: tag || undefined, status: status === "all" ? undefined : status };
+  const filterParams = { search: search || undefined, stage: stage || undefined, tag: tag || undefined, group: group || undefined, status: status === "all" ? undefined : status };
 
   const { data: stats } = useQuery({
     queryKey: ["contacts", "stats"],
@@ -69,12 +73,12 @@ export default function ContactsPage() {
   const total = data?.total ?? 0;
   const pages = data?.pages ?? 1;
   const tagNames = stats?.tags.map((t) => t.tag) ?? [];
-  const hasFilters = !!(search || stage || tag || status !== "all");
+  const hasFilters = !!group || !!(search || stage || tag || status !== "all");
   const selectedIds = contacts.filter((c) => selected.has(c.id)).map((c) => c.id);
   const allOnPage = contacts.length > 0 && selectedIds.length === contacts.length;
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["contacts"] });
-  const clearFilters = () => { setSearchInput(""); setStage(""); setTag(""); setStatus("all"); };
+  const clearFilters = () => { setSearchInput(""); setStage(""); setTag(""); setGroup(""); setStatus("all"); };
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toggleAll = () => setSelected(allOnPage ? new Set() : new Set(contacts.map((c) => c.id)));
 
@@ -132,7 +136,10 @@ export default function ContactsPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Contacts</h1>
           <p className="text-sm text-slate-500 mt-0.5">Everyone you chat with on WhatsApp, organised by stage and tags.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setGroupsOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            <Icon name="groups" className="w-4 h-4" /> Groups{selectedIds.length > 0 && ` (${selectedIds.length})`}
+          </button>
           <button onClick={() => setImporting(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             <Icon name="upload" className="w-4 h-4" /> <span>Import</span>
           </button>
@@ -210,6 +217,10 @@ export default function ContactsPage() {
           <select value={tag} onChange={(e) => setTag(e.target.value)} className={cn(selectCls, "max-w-[180px]")} aria-label="Tag">
             <option value="">All tags</option>
             {stats?.tags.map((t) => <option key={t.tag} value={t.tag}>#{t.tag} ({fmt(t.count)})</option>)}
+          </select>
+          <select value={group} onChange={(e) => setGroup(e.target.value)} className={cn(selectCls, "max-w-[180px]")} aria-label="Group">
+            <option value="">All groups</option>
+            {groups?.map((g) => <option key={g.id} value={g.id}>{g.name} ({fmt(g.count)})</option>)}
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className={selectCls} aria-label="Status">
             <option value="all">Any status</option>
@@ -437,6 +448,7 @@ export default function ContactsPage() {
           onSaved={(c) => { setForm(null); refresh(); qc.invalidateQueries({ queryKey: ["contact", c.id] }); }}
         />
       )}
+      {groupsOpen && <GroupsModal selectedIds={selectedIds} onClose={() => setGroupsOpen(false)} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={refresh} />}
     </div>
   );

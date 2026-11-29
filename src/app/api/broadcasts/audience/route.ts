@@ -5,7 +5,7 @@ import { requireOrgMember } from "@/lib/org-auth";
 
 const STAGES: ContactStage[] = ["LEAD", "PROSPECT", "CUSTOMER", "CHURNED"];
 
-/** GET ?mode=all|tags|stage&tags=a,b&stage=LEAD → live recipient count + available tags/stages. */
+/** GET ?mode=all|tags|stage|group&groupId=&tags=a,b&stage=LEAD → live recipient count + available tags/stages. */
 export async function GET(req: NextRequest) {
   const { member, response } = await requireOrgMember();
   if (!member) return response;
@@ -20,6 +20,8 @@ export async function GET(req: NextRequest) {
     where.tags = { some: { tag: { in: tags.length ? tags : ["__none__"] } } };
   }
   if (mode === "stage") where.stage = (STAGES.includes(sp.get("stage") as ContactStage) ? sp.get("stage") : "__none__") as never;
+
+  if (mode === "group") where.groups = { some: { groupId: sp.get("groupId") || "__none__", group: { organizationId } } };
 
   const [eligible, excluded, tagRows, stageRows, sample] = await Promise.all([
     prisma.contact.count({ where }),

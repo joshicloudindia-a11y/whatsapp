@@ -30,6 +30,9 @@ export function buildContactWhere(organizationId: string, sp: URLSearchParams): 
   const tag = (sp.get("tag") ?? "").trim().slice(0, 60);
   if (tag) where.tags = { some: { tag } };
 
+  const group = (sp.get("group") ?? "").slice(0, 64);
+  if (group) where.groups = { some: { groupId: group, group: { organizationId } } };
+
   const status = sp.get("status") as StatusFilter | null;
   if (status && STATUS_FILTERS.includes(status)) {
     if (status === "active") Object.assign(where, { optedOut: false, isBlocked: false });

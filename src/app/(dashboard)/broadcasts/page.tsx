@@ -7,6 +7,7 @@ import axios from "axios";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { cn, timeAgo } from "@/lib/utils";
+import { useGroups } from "@/components/contacts/groups-modal";
 import { MEDIA_RULES, templateMediaHeader } from "@/components/templates/template-utils";
 
 type BStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "PAUSED" | "FAILED";
@@ -225,7 +226,9 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [templateId, setTemplateId] = useState("");
   const [vars, setVars] = useState<VarSource[]>([]);
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
-  const [mode, setMode] = useState<"all" | "tags" | "stage">("all");
+  const [mode, setMode] = useState<"all" | "group" | "tags" | "stage">("all");
+  const [groupId, setGroupId] = useState("");
+  const { data: groups } = useGroups();
   const [tags, setTags] = useState<string[]>([]);
   const [stage, setStage] = useState("CUSTOMER");
   const [when, setWhen] = useState<"now" | "later" | "draft">("now");
@@ -247,8 +250,8 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
   };
   const { data: acc } = useQuery({ queryKey: ["whatsapp-accounts"], queryFn: () => axios.get("/api/settings/whatsapp").then((r) => r.data.accounts as Account[]) });
   const { data: aud, isFetching: audLoading } = useQuery({
-    queryKey: ["audience", mode, tags.join(","), stage],
-    queryFn: () => axios.get("/api/broadcasts/audience", { params: { mode, tags: tags.join(","), stage } }).then((r) => r.data as { eligible: number; excluded: number; tags: { tag: string; count: number }[]; stages: { stage: string; count: number }[]; sample: { id: string; name: string | null; phone: string }[] }),
+    queryKey: ["audience", mode, tags.join(","), stage, groupId],
+    queryFn: () => axios.get("/api/broadcasts/audience", { params: { mode, tags: tags.join(","), stage, groupId } }).then((r) => r.data as { eligible: number; excluded: number; tags: { tag: string; count: number }[]; stages: { stage: string; count: number }[]; sample: { id: string; name: string | null; phone: string }[] }),
     placeholderData: (p) => p,
   });
 
@@ -285,7 +288,7 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
   };
 
   const step0Ok = name.trim().length >= 2 && accountId && templateId && vars.every((v) => v.source !== "text" || v.value.trim()) && mediaUrlOk;
-  const step1Ok = (aud?.eligible ?? 0) > 0 && (mode !== "tags" || tags.length > 0);
+  const step1Ok = (aud?.eligible ?? 0) > 0 && (mode !== "tags" || tags.length > 0) && (mode !== "group" || !!groupId) && !audLoading;
   const step2Ok = when !== "later" || (scheduledAt && new Date(scheduledAt).getTime() > openedAt);
 
   const create = async () => {
@@ -294,7 +297,7 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
       const r = await axios.post("/api/broadcasts", {
         name, templateId, whatsappAccountId: accountId, variables: vars,
         ...(mediaHeader && { headerMediaUrl: headerMediaUrl.trim() }),
-        audience: mode === "tags" ? { mode, tags } : mode === "stage" ? { mode, stage } : { mode: "all" },
+        audience: mode === "group" ? { mode, groupId } : mode === "tags" ? { mode, tags } : mode === "stage" ? { mode, stage } : { mode: "all" },
         scheduledAt: when === "later" ? new Date(scheduledAt).toISOString() : null,
         sendNow: when === "now",
       });
@@ -404,8 +407,8 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
 
               {step === 1 && (
                 <>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {([["all", "All contacts", "group"], ["tags", "By tags", "sell"], ["stage", "By stage", "monitoring"]] as const).map(([m, label, icon]) => (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {([["all", "All contacts", "group"], ["group", "By group", "groups"], ["tags", "By tags", "sell"], ["stage", "By stage", "monitoring"]] as const).map(([m, label, icon]) => (
                       <button key={m} type="button" onClick={() => setMode(m)}
                         className={cn("rounded-xl border-2 p-3 text-left transition", mode === m ? "border-green-500 bg-green-50/40" : "border-slate-200 hover:border-slate-300")}>
                         <Icon name={icon} className="w-5 h-5 text-slate-500" />
@@ -413,6 +416,14 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
                       </button>
                     ))}
                   </div>
+                  {mode === "group" && (
+                    <label className="block space-y-1.5"><span className="text-xs font-semibold text-slate-600">Customer group</span>
+                      <select className={input} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+                        <option value="">{groups?.length ? "Choose a group" : "No groups yet. Create one on the Contacts page."}</option>
+                        {groups?.map((g) => <option key={g.id} value={g.id}>{g.name} ({fmt(g.count)})</option>)}
+                      </select>
+                    </label>
+                  )}
                   {mode === "tags" && (
                     <div className="space-y-2">
                       <span className="text-xs font-semibold text-slate-600">Send to contacts with any of these tags</span>
@@ -474,7 +485,7 @@ function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: 
                   )}
                   <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
                     {[["Name", name], ["From", accounts.find((a) => a.id === accountId)?.displayName ?? "—"], ["Template", template?.name ?? "—"],
-                      ["Audience", mode === "all" ? "All contacts" : mode === "tags" ? tags.map((x) => `#${x}`).join(", ") : stage.toLowerCase()],
+                      ["Audience", mode === "all" ? "All contacts" : mode === "group" ? groups?.find((g) => g.id === groupId)?.name ?? "—" : mode === "tags" ? tags.map((x) => `#${x}`).join(", ") : stage.toLowerCase()],
                       ["Recipients", fmt(aud?.eligible)]].map(([k, v]) => (
                       <div key={k} className="flex justify-between gap-4 px-4 py-2.5"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900 text-right truncate">{v}</dd></div>
                     ))}
