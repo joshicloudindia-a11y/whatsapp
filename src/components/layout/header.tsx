@@ -11,6 +11,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/inbox": "Team Inbox",
   "/contacts": "Contacts",
+  "/leads": "Leads",
   "/broadcasts": "Broadcasts",
   "/templates": "Message Templates",
   "/chatbots": "Chatbot Builder",

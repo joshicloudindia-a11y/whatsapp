@@ -24,6 +24,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { href: "/dashboard", icon: "dashboard", label: "Dashboard", short: "Home",     adminOnly: false },
       { href: "/inbox",     icon: "forum",     label: "Inbox",     short: "Inbox",    adminOnly: false },
       { href: "/contacts",  icon: "contacts",  label: "Contacts",  short: "Contacts", adminOnly: false },
+      { href: "/leads",     icon: "trending_up", label: "Leads",   short: "Leads",    adminOnly: false },
     ],
   },
   {

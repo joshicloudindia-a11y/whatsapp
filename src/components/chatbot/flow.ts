@@ -304,17 +304,19 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   },
   {
     id: "lead", name: "Lead capture", icon: "person_add", color: "#8b5cf6",
-    description: "Collects name, email and interest, then hands off to sales.",
+    description: "Collects name, mobile, city, email and interest, then hands off to sales.",
     triggerType: "KEYWORD", triggerValue: "demo, quote, pricing",
     build: () => make([
       ["hi", "sendMessage", 0, 0, { content: "Great, let's get you a quote. It takes 30 seconds." }],
       ["n", "askQuestion", 0, 140, { content: "What's your full name?", variable: "lead_name", saveToContact: true, options: [] }],
-      ["e", "askQuestion", 0, 280, { content: "Thanks {{lead_name}}! What's your email address?", variable: "lead_email", saveToContact: true, options: [] }],
-      ["i", "askQuestion", 0, 420, { content: "Which plan are you interested in?", variable: "interest", saveToContact: true, options: ["Starter", "Growth", "Enterprise"] }],
-      ["tag", "setAttribute", 0, 560, { key: "lead_source", value: "WhatsApp chatbot" }],
-      ["ty", "sendMessage", 0, 680, { content: "Thanks {{lead_name}}! Our team will reach out at {{lead_email}} shortly." }],
-      ["h", "assignAgent", 0, 800, { agentId: "", content: "" }],
-    ], [["hi", "n"], ["n", "e"], ["e", "i"], ["i", "tag"], ["tag", "ty"], ["ty", "h"]]),
+      ["m", "askQuestion", 0, 280, { content: "Your mobile number?", variable: "mobile", saveToContact: true, options: [] }],
+      ["c", "askQuestion", 0, 420, { content: "Which city are you in?", variable: "city", saveToContact: true, options: [] }],
+      ["e", "askQuestion", 0, 560, { content: "Thanks {{lead_name}}! What's your email address?", variable: "lead_email", saveToContact: true, options: [] }],
+      ["i", "askQuestion", 0, 700, { content: "Which plan are you interested in?", variable: "interest", saveToContact: true, options: ["Starter", "Growth", "Enterprise"] }],
+      ["tag", "setAttribute", 0, 840, { key: "lead_source", value: "WhatsApp chatbot" }],
+      ["ty", "sendMessage", 0, 960, { content: "Thanks {{lead_name}}! Our team will reach out at {{lead_email}} shortly." }],
+      ["h", "assignAgent", 0, 1080, { agentId: "", content: "" }],
+    ], [["hi", "n"], ["n", "m"], ["m", "c"], ["c", "e"], ["e", "i"], ["i", "tag"], ["tag", "ty"], ["ty", "h"]]),
   },
 ];
 

@@ -42,6 +42,7 @@ model Organization {
   reminders        Reminder[]
   payments         Payment[]
   contactGroups    ContactGroup[]
+  leadEvents       LeadEvent[]
 
   @@index([slug])
 }
@@ -328,6 +329,7 @@ model Contact {
   broadcastLogs BroadcastRecipient[]
   reminders     Reminder[]
   groups        ContactGroupMember[]
+  leadEvents    LeadEvent[]
 
   @@unique([organizationId, phone])
   @@index([organizationId])
@@ -980,4 +982,20 @@ model ContactGroupMember {
 
   @@id([groupId, contactId])
   @@index([contactId])
+}
+
+/// Dated lead outcomes (who was connected / interested / converted, and when) for the leads dashboard.
+model LeadEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  contactId      String
+  outcome        String
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([contactId, createdAt])
 }

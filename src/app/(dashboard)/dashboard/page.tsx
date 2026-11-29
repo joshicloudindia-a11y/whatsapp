@@ -9,6 +9,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
 } from "recharts";
 import { Icon } from "@/components/ui/icon";
+import { TodayLeads } from "@/components/leads/leads-dashboard";
 import { OnboardingChecklist } from "@/components/dashboard/onboarding-checklist";
 import { WhatsappHealthBanner } from "@/components/dashboard/whatsapp-health-banner";
 import { timeAgo, getInitials, cn } from "@/lib/utils";
@@ -243,6 +244,8 @@ export default function DashboardPage() {
       <PlanBanner />
 
       <OnboardingChecklist />
+
+      <TodayLeads />
 
       {/* ── Quick actions ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

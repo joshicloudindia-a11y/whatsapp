@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useSession } from "next-auth/react";
 import { Icon } from "@/components/ui/icon";
 import { ContactTags, RecentCampaigns } from "@/components/inbox/contact-extras";
+import { LeadStatus } from "@/components/leads/lead-status";
 import { ContactFollowUps } from "@/components/reminders/follow-ups";
 import { STAGES, STAGE_META, type Stage } from "@/components/contacts/shared";
 import { pusherClient, PUSHER_EVENTS, orgChannel, conversationChannel, REALTIME_ENABLED } from "@/lib/pusher";
@@ -1507,6 +1508,7 @@ function InfoPanel({ detail, meta, onClose, onChanged, onAssign, onStatus, onOpe
           </div>
         </section>
 
+        <LeadStatus key={detail.contact.id} contactId={detail.contact.id} />
         <ContactTags contactId={detail.contact.id} tags={detail.contact.tags.map((t) => t.tag)} onChanged={onChanged} />
         <RecentCampaigns contactId={detail.contact.id} />
         <ContactFollowUps contactId={detail.contact.id} conversationId={detail.id} />
