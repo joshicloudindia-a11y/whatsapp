@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
-import { CARDS, CARD_META, OUTCOMES, PRESET_LABEL, type Card, type Outcome, type Preset } from "@/lib/leads";
+import { CARDS, CARD_META, OUTCOMES, PRESET_LABEL, fieldLabel, type Card, type Outcome, type Preset } from "@/lib/leads";
 import { cn } from "@/lib/utils";
 
 interface Lead { id: string; name: string | null; phone: string; mobile: string | null; city: string | null; createdAt: string; latest: { outcome: Outcome; createdAt: string } | null; conversationId: string | null }
 export interface LeadsData {
   range: { from: string; to: string }; page: number; pages: number; total: number; totals: Record<Card, number>;
   chart: { mode: "hour" | "day" | "month"; points: { key: string; count: number }[] };
-  byCity: { city: string; count: number }[]; cities: string[]; leads: Lead[];
+  by: string; byCounts: { value: string; count: number }[]; fields: string[]; options: Record<string, string[]>; leads: Lead[];
 }
 
 const input = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500/40";
@@ -23,7 +24,7 @@ const pointLabel = (mode: LeadsData["chart"]["mode"], k: string) =>
   mode === "hour" ? `${k}:00` : mode === "day" ? day(k, { day: "numeric", month: "short" }) : day(`${k}-01`, { month: "short", year: "2-digit" });
 
 /** The eight lead totals. Used on the Leads page (selectable) and the main dashboard. */
-export function LeadCards({ totals, active, onPick }: { totals?: Record<Card, number>; active?: Card; onPick?: (c: Card) => void }) {
+export function LeadCards({ totals, active, onPick }: { totals?: Record<Card, number>; active?: Card; /** Without it, each card links to its list on the Leads page. */ onPick?: (c: Card) => void }) {
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       {CARDS.map((c) => {
@@ -35,12 +36,13 @@ export function LeadCards({ totals, active, onPick }: { totals?: Record<Card, nu
               <span className="block text-[11px] sm:text-xs font-medium text-slate-500 leading-tight">{m.label}</span>
               <span className="block text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{totals ? totals[c].toLocaleString("en-IN") : "–"}</span>
             </span>
+            <Icon name="chevron_right" className="ml-auto hidden w-4 h-4 shrink-0 overflow-hidden text-slate-300 group-hover:text-green-600 sm:inline-flex" />
           </>
         );
-        const cls = cn("flex items-center gap-3 p-3 sm:p-4 text-left", box, active === c && "border-green-500 ring-2 ring-green-500/15");
+        const cls = cn("group cursor-pointer transition hover:-translate-y-0.5 hover:border-green-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 flex items-center gap-3 p-3 sm:p-4 text-left", box, active === c && "border-green-500 ring-2 ring-green-500/15");
         return onPick
-          ? <button key={c} type="button" aria-pressed={active === c} onClick={() => onPick(c)} className={cn(cls, "hover:border-slate-300")}>{body}</button>
-          : <div key={c} className={cls}>{body}</div>;
+          ? <button key={c} type="button" aria-pressed={active === c} onClick={() => onPick(c)} className={cls}>{body}</button>
+          : <Link key={c} href={`/leads?card=${c}`} className={cls}>{body}</Link>;
       })}
     </div>
   );
@@ -50,10 +52,10 @@ export function LeadCards({ totals, active, onPick }: { totals?: Record<Card, nu
 export function TodayLeads() {
   const { data } = useQuery({ queryKey: ["leads", "today"], queryFn: () => axios.get("/api/leads").then((r) => r.data as LeadsData), refetchInterval: 60_000 });
   return (
-    <section className="space-y-3">
+    <section className="space-y-3 overflow-x-clip">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-slate-900">Leads today</h2>
-        <Link href="/leads" className="inline-flex items-center gap-1 text-xs font-semibold text-green-600 hover:text-green-700">Filter by date and city <Icon name="arrow_forward" className="w-3 h-3" /></Link>
+        <Link href="/leads" className="inline-flex items-center gap-1 text-xs font-semibold text-green-600 hover:text-green-700">Filter by date and field <Icon name="arrow_forward" className="w-3 h-3" /></Link>
       </div>
       <LeadCards totals={data?.totals} />
     </section>
@@ -62,13 +64,19 @@ export function TodayLeads() {
 
 export function LeadsDashboard() {
   const qc = useQueryClient();
+  const linked = useSearchParams().get("card");
   const [preset, setPreset] = useState<Preset | "custom">("daily");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [city, setCity] = useState("");
+  // One entry per chatbot field being filtered; city is always offered.
+  const [filters, setFilters] = useState<Record<string, string>>({ city: "" });
+  const [by, setBy] = useState("city");
+  const setFilter = (k: string, v: string) => setFilters((f) => ({ ...f, [k]: v }));
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
-  const [card, setCard] = useState<Card>("LEADS");
+  const [card, setCard] = useState<Card>(() => (CARDS.includes(linked as Card) ? (linked as Card) : "LEADS"));
+  const listRef = useRef<HTMLDivElement>(null);
+  const showList = () => listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   const [search, setSearch] = useState({ name: "", mobile: "" });
   useEffect(() => {
     const t = setTimeout(() => setSearch({ name, mobile }), 350);
@@ -78,7 +86,7 @@ export function LeadsDashboard() {
   const customOk = !!from && !!to && from <= to;
   const params = {
     ...(preset === "custom" ? { from, to } : { preset }), card,
-    city: city || undefined, name: search.name || undefined, mobile: search.mobile || undefined,
+    by, f: Object.entries(filters).map(([k, v]) => `${k}:${v}`), name: search.name || undefined, mobile: search.mobile || undefined,
   };
   // Back to page 1 whenever a filter changes (derived, no effect needed).
   const filterKey = JSON.stringify(params);
@@ -87,10 +95,29 @@ export function LeadsDashboard() {
 
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey: ["leads", filterKey, page],
-    queryFn: () => axios.get("/api/leads", { params: { ...params, page } }).then((r) => r.data as LeadsData),
+    queryFn: () => axios.get("/api/leads", { params: { ...params, page }, paramsSerializer: { indexes: null } }).then((r) => r.data as LeadsData),
     enabled: preset !== "custom" || customOk,
     placeholderData: keepPreviousData,
   });
+  // Opened from a dashboard card: go straight to that card's list once it has loaded.
+  const loaded = !!data;
+  useEffect(() => {
+    if (linked && loaded) listRef.current?.scrollIntoView({ block: "start" });
+  }, [linked, loaded]);
+  const pickCard = (c: Card) => { setCard(c); showList(); };
+  /** Chart bar → the leads added on that day (or in that month). */
+  const pickPoint = (key: string) => {
+    if (data?.chart.mode === "day") { setFrom(key); setTo(key); setPreset("custom"); }
+    else if (data?.chart.mode === "month") {
+      const [y, m] = key.split("-").map(Number);
+      const first = `${key}-01`, last = `${key}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+      // Stay inside the selected range when it starts or ends mid-month.
+      setFrom(first < data.range.from ? data.range.from : first);
+      setTo(last > data.range.to ? data.range.to : last);
+      setPreset("custom");
+    }
+    pickCard("LEADS");
+  };
   const mark = async (id: string, outcome: string) => {
     try {
       await axios.post(`/api/leads/${id}`, { outcome });
@@ -99,11 +126,11 @@ export function LeadsDashboard() {
       qc.invalidateQueries({ queryKey: ["lead", id] });
     } catch { toast.error("Couldn't update the lead"); }
   };
-  const filtered = !!(city || name || mobile);
+  const filtered = !!(name || mobile || Object.keys(filters).length > 1 || filters.city);
   const points = data?.chart.points ?? [];
   const max = Math.max(1, ...points.map((p) => p.count));
   const every = Math.ceil(points.length / 8);
-  const cityMax = Math.max(1, ...(data?.byCity ?? []).map((c) => c.count));
+  const cityMax = Math.max(1, ...(data?.byCounts ?? []).map((c) => c.count));
 
   return (
     <div className="px-4 py-5 sm:px-6 lg:px-8 lg:py-8 space-y-5 max-w-7xl mx-auto w-full overflow-x-clip">
@@ -131,47 +158,66 @@ export function LeadsDashboard() {
               <label className="space-y-1 text-[11px] font-semibold text-slate-500">To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={input} /></label>
             </div>
           )}
-          <select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City" className={input}>
-            <option value="">All cities</option>
-            {data?.cities.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          {Object.entries(filters).map(([k, v]) => (
+            <div key={k} className="flex gap-1.5">
+              <select value={v} onChange={(e) => setFilter(k, e.target.value)} aria-label={fieldLabel(k)} className={input}>
+                <option value="">{fieldLabel(k)}: any</option>
+                {[...new Set([...(v ? [v] : []), ...(data?.options[k] ?? [])])].map((o) => <option key={o} value={o}>{fieldLabel(k)}: {o}</option>)}
+              </select>
+              {k !== "city" && (
+                <button type="button" aria-label={`Remove ${fieldLabel(k)} filter`} onClick={() => setFilters((f) => Object.fromEntries(Object.entries(f).filter(([x]) => x !== k)))}
+                  className="shrink-0 overflow-hidden rounded-xl border border-slate-200 px-2.5 text-slate-400 hover:text-red-500"><Icon name="close" className="w-4 h-4" /></button>
+              )}
+            </div>
+          ))}
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" className={input} />
           <input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" placeholder="Mobile number" aria-label="Mobile number" className={input} />
+          {!!data?.fields.some((k) => !(k in filters)) && Object.keys(filters).length < 8 && (
+            <select value="" onChange={(e) => { if (e.target.value) setFilter(e.target.value, ""); }} aria-label="Add a chatbot field filter" className={cn(input, "border-dashed text-slate-500")}>
+              <option value="">+ Filter by another chatbot field</option>
+              {data.fields.filter((k) => !(k in filters)).map((k) => <option key={k} value={k}>{fieldLabel(k)}</option>)}
+            </select>
+          )}
         </div>
-        {filtered && <button type="button" onClick={() => { setCity(""); setName(""); setMobile(""); }} className="text-xs font-semibold text-green-700">Clear filters</button>}
+        {filtered && <button type="button" onClick={() => { setFilters({ city: "" }); setName(""); setMobile(""); }} className="text-xs font-semibold text-green-700">Clear filters</button>}
       </div>
 
       {isError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">Couldn&apos;t load leads. <button type="button" onClick={() => refetch()} className="font-semibold underline">Try again</button></div>}
 
-      <LeadCards totals={data?.totals} active={card} onPick={setCard} />
+      <LeadCards totals={data?.totals} active={card} onPick={pickCard} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <figure className={cn(box, "p-4 sm:p-5 lg:col-span-2 min-w-0")}>
           <figcaption className="text-sm font-bold text-slate-900">New leads</figcaption>
           <div className="mt-4 flex h-44 items-end gap-0.5 sm:gap-1">
             {points.map((p, i) => (
-              <div key={p.key} className="relative flex-1 min-w-0 h-full flex flex-col justify-end" title={`${pointLabel(data!.chart.mode, p.key)}: ${p.count}`}>
+              <button key={p.key} type="button" onClick={() => pickPoint(p.key)} className="relative flex-1 min-w-0 h-full flex flex-col justify-end text-left hover:opacity-70" title={`${pointLabel(data!.chart.mode, p.key)}: ${p.count}`}>
                 <div className={cn("mx-auto w-full max-w-10 rounded-t", p.count ? "bg-[#25D366]" : "bg-slate-200")} style={{ height: p.count ? `${Math.max(4, (p.count / max) * 80)}%` : 3 }} />
                 <span className={cn("h-5 pt-1 text-[10px] text-slate-400 whitespace-nowrap", every === 1 && "self-center")}>{i % every === 0 ? pointLabel(data!.chart.mode, p.key) : ""}</span>
-              </div>
+              </button>
             ))}
           </div>
         </figure>
         <div className={cn(box, "p-4 sm:p-5")}>
-          <h2 className="text-sm font-bold text-slate-900">Leads by city</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">Leads by</h2>
+            <select value={by} onChange={(e) => setBy(e.target.value)} aria-label="Break leads down by" className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+              {(data?.fields ?? ["city"]).map((k) => <option key={k} value={k}>{fieldLabel(k)}</option>)}
+            </select>
+          </div>
           <ul className="mt-4 space-y-3">
-            {data?.byCity.map((c) => (
-              <li key={c.city} className="text-xs">
-                <div className="flex justify-between gap-2"><span className="truncate text-slate-600">{c.city}</span><b className="text-slate-800 tabular-nums">{c.count}</b></div>
+            {data?.byCounts.map((c) => (
+              <li key={c.value} className="text-xs"><button type="button" disabled={!c.value} aria-pressed={!!c.value && filters[data.by] === c.value} onClick={() => { setFilter(data.by, filters[data.by] === c.value ? "" : c.value); pickCard("LEADS"); }} className="block w-full text-left enabled:hover:opacity-70">
+                <div className="flex justify-between gap-2"><span className="truncate text-slate-600">{c.value || "Not given"}</span><b className="text-slate-800 tabular-nums">{c.count}</b></div>
                 <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(c.count / cityMax) * 100}%` }} /></div>
-              </li>
+              </button></li>
             ))}
-            {data && !data.byCity.length && <li className="text-xs text-slate-400">No new leads in this period.</li>}
+            {data && !data.byCounts.length && <li className="text-xs text-slate-400">No new leads in this period.</li>}
           </ul>
         </div>
       </div>
 
-      <div className={cn(box, "overflow-hidden")}>
+      <div ref={listRef} className={cn(box, "overflow-hidden scroll-mt-4")}>
         <p className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">{CARD_META[card].label} <span className="font-normal text-slate-400">· {data?.total ?? 0}</span></p>
         <ul className="divide-y divide-slate-100">
           {data?.leads.map((l) => (

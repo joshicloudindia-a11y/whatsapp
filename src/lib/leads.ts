@@ -98,3 +98,38 @@ export function buckets(dates: Date[], from: string, to: string, tz: string) {
   for (const d of dates) { const k = key(d); if (out.has(k)) out.set(k, out.get(k)! + 1); }
   return { mode, points: [...out].map(([k, count]) => ({ key: k, count })) };
 }
+
+/** Built-in names keep their own filter; every other saved chatbot answer is a filterable field. */
+export const isField = (key: string) => !LEAD_KEYS.includes(key.toLowerCase());
+/** "lead_budget" → "Lead budget" */
+export const fieldLabel = (key: string) => { const s = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+/** Parses repeated `f=key:value` params (the value may itself contain ":"). At most 8, one per field. */
+export function parseFieldFilters(params: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const p of params.slice(0, 8)) {
+    const i = p.indexOf(":");
+    if (i > 0) out.set(p.slice(0, i), p.slice(i + 1));
+  }
+  return out;
+}
+
+/** contactId → value for one field, merging spellings that differ only by case or spacing ("gold", "Gold "). */
+export function fieldValues(field: string, rows: { contactId: string; key: string; value: string }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (field === "city") {
+    const by = new Map<string, { key: string; value: string }[]>();
+    for (const r of rows) if (CITY_KEYS.includes(r.key.toLowerCase())) by.set(r.contactId, [...(by.get(r.contactId) ?? []), r]);
+    for (const [id, attrs] of by) { const c = pickAttr(attrs, CITY_KEYS); if (c) out.set(id, normCity(c)); }
+    return out;
+  }
+  const canonical = new Map<string, string>();
+  for (const r of rows) {
+    const v = r.value.trim().replace(/\s+/g, " ");
+    if (r.key !== field || !v) continue;
+    const k = v.toLowerCase();
+    if (!canonical.has(k)) canonical.set(k, v);
+    out.set(r.contactId, canonical.get(k)!);
+  }
+  return out;
+}

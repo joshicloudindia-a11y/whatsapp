@@ -3,14 +3,14 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOrgMember } from "@/lib/org-auth";
 import {
-  CARDS, CITY_KEYS, LEAD_KEYS, MOBILE_KEYS, NAME_KEYS, PRESETS, addDays, buckets, isDate, leadSets, localDate, normCity, pickAttr, presetRange, startOfDay,
+  CARDS, CITY_KEYS, fieldValues, isField, parseFieldFilters, LEAD_KEYS, MOBILE_KEYS, NAME_KEYS, PRESETS, addDays, buckets, isDate, leadSets, localDate, normCity, pickAttr, presetRange, startOfDay,
   type Card, type Preset,
 } from "@/lib/leads";
 
 export const dynamic = "force-dynamic";
 const PAGE = 25;
 
-/** GET ?preset=daily… | ?from=&to= (inclusive), &city=&name=&mobile=&card=&page= → totals, chart, cities and the matching leads. */
+/** GET ?preset=daily… | ?from=&to= (inclusive), &f=field:value (repeatable)&by=field&name=&mobile=&card=&page= → totals, chart, breakdown and the matching leads. */
 export async function GET(req: NextRequest) {
   const { member, response } = await requireOrgMember();
   if (!member) return response;
@@ -31,17 +31,22 @@ export async function GET(req: NextRequest) {
   }
   const when = { gte: startOfDay(range.from, tz), lt: startOfDay(addDays(range.to, 1), tz) };
 
-  // City per contact, from chatbot answers or manual entry.
-  const cityRows = await prisma.contactAttribute.findMany({
-    where: { key: { in: CITY_KEYS }, contact: { organizationId } },
+  // Saved chatbot answers (and manual entries) are the filterable fields; city is one of them.
+  const keyRows = await prisma.contactAttribute.groupBy({ by: ["key"], where: { contact: { organizationId } }, _count: { _all: true } });
+  const fields = ["city", ...keyRows.filter((k) => isField(k.key)).sort((a, b) => b._count._all - a._count._all).map((k) => k.key).slice(0, 100)];
+  const filters = parseFieldFilters(sp.getAll("f"));
+  for (const k of filters.keys()) if (!fields.includes(k)) filters.delete(k);
+  const by = fields.includes(sp.get("by") ?? "") ? sp.get("by")! : "city";
+  const needed = [...new Set(["city", by, ...filters.keys()])];
+  const attrRows = await prisma.contactAttribute.findMany({
+    where: { key: { in: needed.flatMap((k) => (k === "city" ? CITY_KEYS : [k])) }, contact: { organizationId } },
     select: { contactId: true, key: true, value: true },
+    orderBy: { id: "asc" },
   });
-  const attrsBy = new Map<string, { key: string; value: string }[]>();
-  for (const r of cityRows) attrsBy.set(r.contactId, [...(attrsBy.get(r.contactId) ?? []), r]);
-  const cityOf = new Map<string, string>();
-  for (const [id, attrs] of attrsBy) { const c = pickAttr(attrs, CITY_KEYS); if (c) cityOf.set(id, normCity(c)); }
+  const valuesOf = new Map(needed.map((k) => [k, fieldValues(k, attrRows)]));
+  const cityOf = valuesOf.get("city")!;
+  const byOf = valuesOf.get(by)!;
 
-  const city = (sp.get("city") ?? "").trim();
   const name = (sp.get("name") ?? "").trim().slice(0, 100);
   const mobile = (sp.get("mobile") ?? "").replace(/\D/g, "").slice(0, 15);
   const and: Prisma.ContactWhereInput[] = [];
@@ -58,11 +63,12 @@ export async function GET(req: NextRequest) {
     prisma.leadEvent.findMany({ where: { organizationId, createdAt: when, contact }, select: { contactId: true, outcome: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
     prisma.reminder.findMany({ where: { organizationId, createdAt: when, contact }, select: { contactId: true, createdAt: true } }),
   ]);
-  const inCity = (id: string) => !city || cityOf.get(id) === city;
-  const leads = created.filter((c) => inCity(c.id));
+  // Every chosen field must match; a field picked without a value doesn't filter yet.
+  const matches = (id: string) => [...filters].every(([k, v]) => !v || valuesOf.get(k)!.get(id)?.toLowerCase() === v.toLowerCase());
+  const leads = created.filter((c) => matches(c.id));
   // Setting a follow-up reminder is a follow-up too.
   const all = [...events, ...reminders.map((r) => ({ ...r, outcome: "FOLLOW_UP" }))]
-    .filter((e) => inCity(e.contactId))
+    .filter((e) => matches(e.contactId))
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const sets = leadSets(all);
 
@@ -86,15 +92,16 @@ export async function GET(req: NextRequest) {
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
 
-  const cityCounts = new Map<string, number>();
-  for (const l of leads) { const c = cityOf.get(l.id) ?? "Not given"; cityCounts.set(c, (cityCounts.get(c) ?? 0) + 1); }
+  const byCounts = new Map<string, number>();
+  for (const l of leads) { const v = byOf.get(l.id) ?? ""; byCounts.set(v, (byCounts.get(v) ?? 0) + 1); }
 
   return NextResponse.json({
     range, card, page, pages, total: ids.length,
     totals: Object.fromEntries(CARDS.map((c) => [c, c === "LEADS" ? leads.length : sets[c].size])),
     chart: buckets(leads.map((l) => l.createdAt), range.from, range.to, tz),
-    byCity: [...cityCounts].map(([c, count]) => ({ city: c, count })).sort((a, b) => b.count - a.count).slice(0, 8),
-    cities: [...new Set(cityOf.values())].sort(),
+    by, byCounts: [...byCounts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, 8),
+    fields,
+    options: Object.fromEntries(needed.map((k) => [k, [...new Set(valuesOf.get(k)!.values())].sort((a, b) => a.localeCompare(b)).slice(0, 300)])),
     leads: pageIds.flatMap((id) => {
       const r = byId.get(id);
       return r ? [{

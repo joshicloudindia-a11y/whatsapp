@@ -326,7 +326,7 @@ const edge = (source: string, target: string, sourceHandle: string | null = null
 
 export function createNode(type: NodeType, position = { x: 0, y: 0 }): FlowNode {
   const data: NodeData = { nodeType: type };
-  if (type === "askQuestion") Object.assign(data, { content: "", variable: "", options: [], saveToContact: false });
+  if (type === "askQuestion") Object.assign(data, { content: "", variable: "", options: [], saveToContact: true });
   if (type === "condition") Object.assign(data, { variable: "", operator: "equals", value: "" });
   if (type === "delay") data.seconds = 3;
   if (type === "httpRequest") Object.assign(data, { url: "", method: "POST" });
