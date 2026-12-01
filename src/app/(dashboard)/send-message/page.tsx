@@ -7,6 +7,8 @@ import axios from "axios";
 import { toast } from "sonner";
 import { RichText } from "@/components/templates/template-preview";
 import { parseExtras } from "@/components/templates/template-utils";
+import { normalizePhone, prettyPhone } from "@/components/contacts/shared";
+import { metaHelp } from "@/lib/meta-errors";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +20,7 @@ interface Template {
 type Status = "PENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
 interface SentMessage { id: string; status: Status; wamid: string | null; failureReason: string | null; createdAt: string; updatedAt: string }
 interface SendResult {
-  ok: boolean; message: SentMessage; conversationId: string;
+  ok: boolean; message: SentMessage; conversationId: string | null;
   request: { method: string; url: string; headers: Record<string, string>; body: unknown };
   response: { status: number; durationMs: number; body: unknown };
 }
@@ -67,6 +69,8 @@ export default function SendMessagePage() {
   const [result, setResult] = useState<SendResult | null>(null);
   const [tab, setTab] = useState<"response" | "request">("response");
 
+  const phone = normalizePhone(to);
+  const help = result && !result.ok ? metaHelp(result.response.body) : null;
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   const tpl = templates.find((t) => t.id === templateId);
 
@@ -154,9 +158,11 @@ export default function SendMessagePage() {
             <span className="text-xs font-semibold text-slate-600">Recipient number</span>
             <div className="relative">
               <Icon name="smartphone" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-              <input className={cn(inputCls, "pl-10 font-mono")} inputMode="tel" placeholder="919876543210" value={to} onChange={(e) => setTo(e.target.value)} required />
+              <input className={cn(inputCls, "pl-10 font-mono")} inputMode="tel" placeholder="+91 98765 43210" value={to} onChange={(e) => setTo(e.target.value)} required />
             </div>
-            <span className="block text-[11px] text-slate-400">With country code, no + or spaces.</span>
+            {"phone" in phone
+              ? <span className="block text-[11px] text-slate-600">Will be sent to <b>{prettyPhone(phone.phone)}</b></span>
+              : <span className={cn("block text-[11px]", to.trim().length > 7 ? "text-red-500" : "text-slate-400")}>{to.trim().length > 7 ? phone.error : "10-digit numbers are treated as Indian (+91). For other countries start with +."}</span>}
           </label>
 
           <label className="block space-y-1.5">
@@ -232,7 +238,8 @@ export default function SendMessagePage() {
                 <Icon name="error" className="w-5 h-5 shrink-0" />
                 <div className="min-w-0">
                   <p className="font-semibold">Failed</p>
-                  <p className="text-xs mt-0.5 break-words">{msg.failureReason ?? "WhatsApp could not deliver this message."}</p>
+                  <p className="text-xs mt-0.5 break-words">{help?.title ?? msg.failureReason ?? "WhatsApp could not deliver this message."}</p>
+                  {help && <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs">{help.steps.map((s) => <li key={s}>{s}</li>)}</ol>}
                 </div>
               </div>
             ) : (
@@ -254,7 +261,7 @@ export default function SendMessagePage() {
                   <div className="min-w-0"><dt className="inline">Message ID: </dt><dd className="inline font-mono text-slate-700 break-all">{msg.wamid}</dd></div>
                   <div><dt className="inline">Last update: </dt><dd className="inline text-slate-700">{new Date(msg.updatedAt).toLocaleTimeString()}</dd></div>
                 </dl>
-                {result && (
+                {result?.conversationId && (
                   <Link href={`/inbox?id=${result.conversationId}`} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-green-700 hover:text-green-800">
                     Open conversation in inbox <Icon name="arrow_forward" className="w-3.5 h-3.5" />
                   </Link>

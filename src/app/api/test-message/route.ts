@@ -3,7 +3,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOrgMember } from "@/lib/org-auth";
 import { GRAPH_VERSION } from "@/lib/whatsapp";
-import { findOrCreateContact, findOrCreateConversation, parseIntlPhone, renderTemplateBody } from "@/lib/messaging";
+import { findOrCreateContact, findOrCreateConversation, renderTemplateBody } from "@/lib/messaging";
+import { normalizePhone } from "@/components/contacts/shared";
 import { notArchived } from "@/lib/whatsapp-accounts";
 import { pusherServer, PUSHER_EVENTS, conversationChannel, orgChannel } from "@/lib/pusher";
 
@@ -50,8 +51,10 @@ export async function POST(req: NextRequest) {
   const orgId = member.organizationId;
   const b = (await req.json().catch(() => null)) ?? {};
 
-  const to = parseIntlPhone(b.to);
-  if (!to) return bad("Enter the recipient number with country code, e.g. 919876543210");
+  // Same rule as the Contacts page: a 10-digit number without a country code is Indian.
+  const phone = normalizePhone(b.to);
+  if ("error" in phone) return bad(phone.error);
+  const to = phone.phone;
   const account = await prisma.whatsappAccount.findFirst({ where: { id: String(b.accountId ?? ""), organizationId: orgId, isActive: true, ...notArchived } });
   if (!account) return bad("Choose an active WhatsApp number");
   const tpl = await prisma.messageTemplate.findFirst({ where: { id: String(b.templateId ?? ""), organizationId: orgId, status: "APPROVED" } });
@@ -111,6 +114,19 @@ export async function POST(req: NextRequest) {
   const wamid = r?.messages?.[0]?.id;
   const failureReason = wamid ? undefined : (r?.error?.error_data?.details || r?.error?.message || "Send failed").slice(0, 180);
 
+  const request = {
+    method: "POST",
+    url: endpoint,
+    headers: { Authorization: "Bearer ••••••••", "Content-Type": "application/json" },
+    body: payload,
+  };
+  const response_ = { status: httpStatus, durationMs, body: metaResponse };
+  // A rejected send to an unknown number must not create a contact (it would count as a lead).
+  if (!wamid && !known) {
+    const now = new Date().toISOString();
+    return NextResponse.json({ ok: false, message: { id: "", status: "FAILED", wamid: null, failureReason, createdAt: now, updatedAt: now }, conversationId: null, request, response: response_ });
+  }
+
   // Store it like any outbound message so the inbox shows it and webhooks update its status.
   const { contact } = await findOrCreateContact(orgId, to, null);
   const { conversation } = await findOrCreateConversation(orgId, contact.id, account.id);
@@ -142,12 +158,7 @@ export async function POST(req: NextRequest) {
     ok: !!wamid,
     message,
     conversationId: conversation.id,
-    request: {
-      method: "POST",
-      url: endpoint,
-      headers: { Authorization: "Bearer ••••••••", "Content-Type": "application/json" },
-      body: payload,
-    },
-    response: { status: httpStatus, durationMs, body: metaResponse },
+    request,
+    response: response_,
   });
 }
